@@ -109,9 +109,9 @@ describe("ResourceDetailPage", () => {
     expect(await screen.findByText("HTTP status:")).toBeInTheDocument()
   })
 
-  it("submits table record rows with resource id", async () => {
+  it("submits add field rows from table mode", async () => {
     const queryClient = new QueryClient()
-    addTableRecordMutateAsync.mockResolvedValue({})
+    addFieldMutateAsync.mockResolvedValue({})
 
     render(
       <QueryClientProvider client={queryClient}>
@@ -119,28 +119,24 @@ describe("ResourceDetailPage", () => {
       </QueryClientProvider>,
     )
 
-    fireEvent.change(screen.getByPlaceholderText("field name (for example: name)"), {
-      target: { value: "name" },
+    fireEvent.change(screen.getByPlaceholderText("field name (for example: user)"), {
+      target: { value: "title" },
     })
-    fireEvent.change(screen.getByPlaceholderText("parent field name (optional, for example: user)"), {
-      target: { value: "user" },
-    })
-    fireEvent.change(screen.getByPlaceholderText("default value"), {
-      target: { value: "thomas" },
+    fireEvent.click(screen.getAllByRole("button", { name: "Add Row" })[0])
+    fireEvent.change(screen.getAllByPlaceholderText("field name (for example: user)")[1], {
+      target: { value: "status" },
     })
 
-    fireEvent.click(screen.getByRole("button", { name: "Add Record" }))
+    fireEvent.click(screen.getByRole("button", { name: "Add Fields" }))
 
     await waitFor(() => {
-      expect(addTableRecordMutateAsync).toHaveBeenCalledWith({
+      expect(addFieldMutateAsync).toHaveBeenNthCalledWith(1, {
         resourceId: "resource-hello",
-        rows: [
-          {
-            name: "name",
-            parentName: "user",
-            defaultValue: "thomas",
-          },
-        ],
+        name: "title",
+      })
+      expect(addFieldMutateAsync).toHaveBeenNthCalledWith(2, {
+        resourceId: "resource-hello",
+        name: "status",
       })
     })
   })
@@ -155,8 +151,8 @@ describe("ResourceDetailPage", () => {
     )
 
     expect(screen.getByText("Configured Response Fields")).toBeInTheDocument()
-    expect(screen.getByText("Field Name")).toBeInTheDocument()
-    expect(screen.getByText("Parent Field")).toBeInTheDocument()
+    expect(screen.getAllByText("Field Name").length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText("Parent Field").length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText("Default Value")).toBeInTheDocument()
     expect(screen.getByText("name")).toBeInTheDocument()
     expect(screen.getByText("no")).toBeInTheDocument()

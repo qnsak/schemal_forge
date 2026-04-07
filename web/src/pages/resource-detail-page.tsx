@@ -20,11 +20,13 @@ type ActivityItem = {
   at: string
 }
 
-type EditableTableRow = {
+type FieldType = "string" | "number" | "boolean" | "object"
+
+type EditableFieldRow = {
   id: string
   name: string
+  fieldType: FieldType
   parentName: string
-  defaultValue: string
 }
 
 type ConfiguredFieldRow = {
@@ -102,6 +104,24 @@ function toEditableConfiguredRows(rows: ConfiguredFieldRow[]): EditableConfigure
   }))
 }
 
+function collectObjectFieldNames(value: Record<string, unknown>): string[] {
+  const names = new Set<string>()
+
+  function walk(node: Record<string, unknown>) {
+    for (const [name, rawValue] of Object.entries(node)) {
+      if (!isRecordLike(rawValue)) {
+        continue
+      }
+
+      names.add(name)
+      walk(rawValue)
+    }
+  }
+
+  walk(value)
+  return [...names]
+}
+
 export function ResourceDetailPage() {
   const { resourceId } = useParams({ from: "/resources/$resourceId" })
 
@@ -114,17 +134,15 @@ export function ResourceDetailPage() {
     mutationFn: previewMockResponse,
   })
 
-  const [fieldName, setFieldName] = useState("")
-  const [fieldError, setFieldError] = useState<string | null>(null)
-  const [tableRows, setTableRows] = useState<EditableTableRow[]>([
+  const [fieldRows, setFieldRows] = useState<EditableFieldRow[]>([
     {
-      id: "row-1",
+      id: "field-row-1",
       name: "",
+      fieldType: "string",
       parentName: "",
-      defaultValue: "",
     },
   ])
-  const [recordError, setRecordError] = useState<string | null>(null)
+  const [fieldError, setFieldError] = useState<string | null>(null)
   const [ruleHttpMethod, setRuleHttpMethod] = useState("GET")
   const [ruleRoutePath, setRuleRoutePath] = useState("")
   const [ruleShape, setRuleShape] = useState<ResponseShape>("single")
@@ -142,6 +160,14 @@ export function ResourceDetailPage() {
   const selectedResource = resources.find((resource) => resource.id === resourceId) ?? null
   const firstRecord = resourceDetailQuery.data?.records[0]
   const configuredFieldRows = isRecordLike(firstRecord) ? buildConfiguredFieldRows(firstRecord) : []
+  const existingObjectFieldNames = isRecordLike(firstRecord) ? collectObjectFieldNames(firstRecord) : []
+  const existingFieldNames = (resourceDetailQuery.data?.fields ?? []).map((field) => field.name)
+  const parentFieldOptions = Array.from(
+    new Set([
+      ...existingObjectFieldNames,
+      ...fieldRows.filter((row) => row.fieldType === "object").map((row) => row.name.trim()).filter(Boolean),
+    ]),
+  )
   const configuredRowsSeed = JSON.stringify(configuredFieldRows)
 
   useEffect(() => {
@@ -181,103 +207,12 @@ export function ResourceDetailPage() {
     return trimmed.startsWith("/") ? trimmed : `/${trimmed}`
   }
 
-  async function handleAddField(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setFieldError(null)
-
-    if (!selectedResource) {
-      setFieldError("Resource not found.")
-      return
-    }
-
-    const normalizedName = fieldName.trim()
-
-    if (!normalizedName) {
-      setFieldError("Field name is required.")
-      return
-    }
-
-    try {
-      await addFieldMutation.mutateAsync({
-        resourceId: selectedResource.id,
-        name: normalizedName,
-      })
-      pushActivity("field", `Added field "${normalizedName}"`)
-      setFieldName("")
-      const hasAnyFieldName = tableRows.some((row) => row.name.trim().length > 0)
-      if (!hasAnyFieldName) {
-        setTableRows((prev) =>
-          prev.map((row, index) =>
-            index === 0
-              ? {
-                  ...row,
-                  name: normalizedName,
-                }
-              : row,
-          ),
-        )
-      }
-    } catch (error) {
-      if (error instanceof ApiError) {
-        setFieldError(error.message)
-        return
-      }
-
-      setFieldError("Could not add field. Please retry.")
-    }
-  }
-
-  async function handleAddRecord(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setRecordError(null)
-
-    if (!selectedResource) {
-      setRecordError("Resource not found.")
-      return
-    }
-
-    if (tableRows.length === 0) {
-      setRecordError("At least one row is required.")
-      return
-    }
-
-    const normalizedRows = tableRows.map((row) => ({
-      name: row.name.trim(),
-      parentName: row.parentName.trim() || undefined,
-      defaultValue: row.defaultValue,
-    }))
-
-    if (normalizedRows.some((row) => row.name.length === 0)) {
-      setRecordError("Each row must include a field name.")
-      return
-    }
-
-    try {
-      await addTableRecordMutation.mutateAsync({
-        resourceId: selectedResource.id,
-        rows: normalizedRows,
-      })
-      pushActivity("record", `Added table record with ${normalizedRows.length} rows`)
-      setTableRows([
-        {
-          id: `row-${Date.now()}`,
-          name: "",
-          parentName: "",
-          defaultValue: "",
-        },
-      ])
-    } catch (error) {
-      if (error instanceof ApiError) {
-        setRecordError(error.message)
-        return
-      }
-
-      setRecordError("Could not add record. Please retry.")
-    }
-  }
-
-  function updateTableRow(id: string, key: keyof Omit<EditableTableRow, "id">, value: string) {
-    setTableRows((prev) =>
+  function updateFieldRow<K extends keyof Omit<EditableFieldRow, "id">>(
+    id: string,
+    key: K,
+    value: EditableFieldRow[K],
+  ) {
+    setFieldRows((prev) =>
       prev.map((row) =>
         row.id === id
           ? {
@@ -289,26 +224,106 @@ export function ResourceDetailPage() {
     )
   }
 
-  function addEmptyRow() {
-    setTableRows((prev) => [
+  function addEmptyFieldRow() {
+    setFieldRows((prev) => [
       ...prev,
       {
-        id: `row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `field-row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         name: "",
+        fieldType: "string",
         parentName: "",
-        defaultValue: "",
       },
     ])
   }
 
-  function removeRow(id: string) {
-    setTableRows((prev) => {
+  function removeFieldRow(id: string) {
+    setFieldRows((prev) => {
       if (prev.length === 1) {
         return prev
       }
 
       return prev.filter((row) => row.id !== id)
     })
+  }
+
+  async function handleAddField(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setFieldError(null)
+
+    if (!selectedResource) {
+      setFieldError("Resource not found.")
+      return
+    }
+
+    const normalizedRows = fieldRows.map((row) => ({
+      name: row.name.trim(),
+      fieldType: row.fieldType,
+      parentName: row.parentName.trim(),
+    }))
+
+    const rowsToCreate = normalizedRows.filter((row) => row.name.length > 0)
+
+    if (rowsToCreate.length === 0) {
+      setFieldError("Add at least one new field name.")
+      return
+    }
+
+    const duplicateInRequest = rowsToCreate.some(
+      (row, index) =>
+        rowsToCreate.findIndex(
+          (candidate) => candidate.name.toLowerCase() === row.name.toLowerCase(),
+        ) !== index,
+    )
+
+    if (duplicateInRequest) {
+      setFieldError("Duplicate field names in the current table are not allowed.")
+      return
+    }
+
+    const existingFieldNameSet = new Set(existingFieldNames.map((name) => name.toLowerCase()))
+    const duplicateExisting = rowsToCreate.some((row) => existingFieldNameSet.has(row.name.toLowerCase()))
+
+    if (duplicateExisting) {
+      setFieldError("Some field names already exist. Please rename duplicated rows.")
+      return
+    }
+
+    const objectFieldNames = new Set(
+      rowsToCreate.filter((row) => row.fieldType === "object").map((row) => row.name),
+    )
+    const availableParentSet = new Set([...existingObjectFieldNames, ...objectFieldNames])
+
+    if (rowsToCreate.some((row) => row.parentName && !availableParentSet.has(row.parentName))) {
+      setFieldError("Parent field must be an object-type field.")
+      return
+    }
+
+    try {
+      for (const row of rowsToCreate) {
+        await addFieldMutation.mutateAsync({
+          resourceId: selectedResource.id,
+          name: row.name,
+        })
+      }
+
+      pushActivity("field", `Added ${rowsToCreate.length} field(s) from table`)
+      setFieldRows([
+        {
+          id: `field-row-${Date.now()}`,
+          name: "",
+          fieldType: "string",
+          parentName: "",
+        },
+      ])
+
+    } catch (error) {
+      if (error instanceof ApiError) {
+        setFieldError(error.message)
+        return
+      }
+
+      setFieldError("Could not add field. Please retry.")
+    }
   }
 
   function updateConfiguredDefaultValue(id: string, value: string) {
@@ -502,78 +517,98 @@ export function ResourceDetailPage() {
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="rounded-2xl border border-border bg-card/80 p-5">
-          <h4 className="text-lg font-semibold text-foreground">Add Field</h4>
-          <form className="mt-4 space-y-3" onSubmit={handleAddField}>
-            <input
-              type="text"
-              value={fieldName}
-              onChange={(event) => setFieldName(event.target.value)}
-              placeholder="title"
-              className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            />
-            <InlineError message={fieldError} />
+      <div className="rounded-[28px] border border-border bg-card/90 p-8 shadow-sm">
+        <div className="flex items-center justify-between gap-3">
+          <h4 className="text-lg font-semibold text-foreground">Edit Field</h4>
+          <Button type="button" variant="outline" size="sm" onClick={addEmptyFieldRow}>
+            Add Row
+          </Button>
+        </div>
+        <form className="mt-4 space-y-3" onSubmit={handleAddField}>
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full min-w-[640px] border-collapse text-sm">
+              <thead className="bg-muted/40 text-left">
+                <tr>
+                  <th className="px-4 py-3 font-medium text-foreground">Field Name</th>
+                  <th className="px-4 py-3 font-medium text-foreground">Field Type</th>
+                  <th className="px-4 py-3 font-medium text-foreground">Parent Field</th>
+                  <th className="px-4 py-3 font-medium text-foreground">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {existingFieldNames.map((name) => (
+                  <tr key={`existing-${name}`} className="border-t border-border align-top bg-muted/20">
+                    <td className="px-4 py-3 text-foreground">{name}</td>
+                    <td className="px-4 py-3 text-muted-foreground">-</td>
+                    <td className="px-4 py-3 text-muted-foreground">-</td>
+                    <td className="px-4 py-3 text-muted-foreground">Existing</td>
+                  </tr>
+                ))}
+                {fieldRows.map((row) => (
+                  <tr key={row.id} className="border-t border-border align-top">
+                    <td className="px-4 py-3">
+                      <input
+                        type="text"
+                        value={row.name}
+                        onChange={(event) => updateFieldRow(row.id, "name", event.target.value)}
+                        placeholder="field name (for example: user)"
+                        className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      />
+                    </td>
+                    <td className="px-4 py-3">
+                      <select
+                        value={row.fieldType}
+                        onChange={(event) =>
+                          updateFieldRow(row.id, "fieldType", event.target.value as FieldType)
+                        }
+                        className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      >
+                        <option value="string">string</option>
+                        <option value="number">number</option>
+                        <option value="boolean">boolean</option>
+                        <option value="object">object</option>
+                      </select>
+                    </td>
+                    <td className="px-4 py-3">
+                      <select
+                        value={row.parentName}
+                        onChange={(event) => updateFieldRow(row.id, "parentName", event.target.value)}
+                        className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      >
+                        <option value="">No parent</option>
+                        {parentFieldOptions.map((option) => (
+                          <option key={option} value={option}>
+                            {option}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={fieldRows.length === 1}
+                        onClick={() => removeFieldRow(row.id)}
+                      >
+                        Remove
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <InlineError message={fieldError} />
+          <div className="flex justify-end">
             <Button type="submit" disabled={addFieldMutation.isPending}>
-              {addFieldMutation.isPending ? "Adding..." : "Add Field"}
+              {addFieldMutation.isPending ? "Adding..." : "Add Fields"}
             </Button>
-          </form>
-        </div>
+          </div>
+        </form>
+      </div>
 
-        <div className="rounded-2xl border border-border bg-card/80 p-5">
-          <h4 className="text-lg font-semibold text-foreground">Add Record (Table Mode)</h4>
-          <form className="mt-4 space-y-3" onSubmit={handleAddRecord}>
-            <div className="space-y-2">
-              {tableRows.map((row) => (
-                <div key={row.id} className="rounded-md border border-border bg-background p-3">
-                  <div className="grid gap-2">
-                    <input
-                      type="text"
-                      value={row.name}
-                      onChange={(event) => updateTableRow(row.id, "name", event.target.value)}
-                      placeholder="field name (for example: name)"
-                      className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    />
-                    <input
-                      type="text"
-                      value={row.parentName}
-                      onChange={(event) => updateTableRow(row.id, "parentName", event.target.value)}
-                      placeholder="parent field name (optional, for example: user)"
-                      className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    />
-                    <input
-                      type="text"
-                      value={row.defaultValue}
-                      onChange={(event) => updateTableRow(row.id, "defaultValue", event.target.value)}
-                      placeholder="default value"
-                      className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    />
-                  </div>
-                  <div className="mt-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={tableRows.length === 1}
-                      onClick={() => removeRow(row.id)}
-                    >
-                      Remove Row
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <Button type="button" variant="outline" size="sm" onClick={addEmptyRow}>
-              Add Row
-            </Button>
-            <InlineError message={recordError} />
-            <Button type="submit" disabled={addTableRecordMutation.isPending}>
-              {addTableRecordMutation.isPending ? "Adding..." : "Add Record"}
-            </Button>
-          </form>
-        </div>
-
-        <div className="rounded-2xl border border-border bg-card/80 p-5">
+      <div className="rounded-2xl border border-border bg-card/80 p-5">
           <h4 className="text-lg font-semibold text-foreground">Add Rule</h4>
           <form className="mt-4 space-y-3" onSubmit={handleAddRule}>
             <select
@@ -603,7 +638,6 @@ export function ResourceDetailPage() {
               {addRuleMutation.isPending ? "Adding..." : "Add Rule"}
             </Button>
           </form>
-        </div>
       </div>
 
       <div className="rounded-[28px] border border-border bg-card/90 p-8 shadow-sm">
@@ -621,7 +655,7 @@ export function ResourceDetailPage() {
           <p className="mt-5 text-sm text-destructive">Failed to load configured fields.</p>
         ) : editableConfiguredRows.length === 0 ? (
           <p className="mt-5 text-sm text-muted-foreground">
-            No configured response fields yet. Add a record in table mode first.
+            No configured response fields yet. Save a record from this table first.
           </p>
         ) : (
           <div className="mt-5 space-y-3">
