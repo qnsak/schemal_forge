@@ -6,6 +6,7 @@ SchemaForge is a schema-driven mock backend tool. This repository currently incl
 - a layered ASP.NET Core solution in `api/`
 - planning and progress documents in `docs/`
 - a first admin API vertical slice for managing mock resources
+- an initial frontend admin workbench slice for resource list/detail and runtime preview
 
 ## Repo Structure
 
@@ -29,6 +30,8 @@ make web-install
 make web-dev
 ```
 
+`make web-dev` configures Vite proxy target to `http://api:5000` inside Docker.
+
 Run the API inside the container:
 
 ```bash
@@ -47,6 +50,8 @@ cd web
 npm install
 npm run dev
 ```
+
+When running frontend locally, Vite proxy defaults to `http://localhost:5091`.
 
 ### Backend
 
@@ -76,12 +81,28 @@ The current Phase 2 vertical slice allows you to:
 4. add response rules
 5. resolve the resource through `/mock/{path}`
 
+## Current Frontend Scope
+
+The current Phase 3 slice includes:
+
+- `/resources`: create and list resources
+- `/resources/{resourceId}`: resource detail workspace
+- add field / record / rule actions from the detail workspace
+- runtime preview (`GET /mock/{path}`) from the detail workspace
+
 ## Testing
 
 Run the backend test suite through Docker:
 
 ```bash
 make api-test
+```
+
+Run frontend build validation:
+
+```bash
+cd web
+npm run build
 ```
 
 Python API smoke tests live in `tests/api/`.

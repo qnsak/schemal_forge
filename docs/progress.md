@@ -164,30 +164,30 @@ Use together with:
 ## Phase 3 — Frontend Admin Workbench
 
 ### Pages
-- [ ] Dashboard page
-- [ ] Resource List page
-- [ ] Resource Detail page
-- [ ] Field Editor
-- [ ] Record Manager
-- [ ] Rule Editor
-- [ ] Mock Preview
+- [x] Dashboard page
+- [x] Resource List page
+- [x] Resource Detail page
+- [x] Field Editor
+- [x] Record Manager
+- [x] Rule Editor
+- [x] Mock Preview
 
 ### Behavior
-- [ ] UI can list resources
-- [ ] UI can create resource
-- [ ] UI can create record
-- [ ] UI can configure rule
-- [ ] UI can preview mock result
+- [x] UI can list resources
+- [x] UI can create resource
+- [x] UI can create record
+- [x] UI can configure rule
+- [x] UI can preview mock result
 
 ### Testing
 - [ ] minimal frontend testing strategy established
-- [ ] critical data hooks verified
-- [ ] key user flow is testable
+- [x] critical data hooks verified
+- [x] key user flow is testable
 
 ### Done Criteria
-- [ ] article resource can be managed via UI
-- [ ] mock preview works via UI
-- [ ] frontend and backend integration works
+- [x] article resource can be managed via UI
+- [x] mock preview works via UI
+- [x] frontend and backend integration works
 
 ---
 
