@@ -101,6 +101,75 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
     }
 
     [Fact]
+    public async Task get_resource_by_id_should_return_fields_records_and_rules()
+    {
+        var resourceId = await CreateResourceWithFieldAsync("/profiles", "user");
+
+        var tableRecordResponse = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/records/table", new
+        {
+            rows = new[]
+            {
+                new
+                {
+                    name = "name",
+                    parentName = "user",
+                    defaultValue = "Tom",
+                },
+                new
+                {
+                    name = "no",
+                    parentName = "user",
+                    defaultValue = "A-01",
+                },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, tableRecordResponse.StatusCode);
+
+        var ruleResponse = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/rules", new
+        {
+            httpMethod = "GET",
+            routePath = "/profiles",
+            responseShape = "single",
+        });
+        Assert.Equal(HttpStatusCode.OK, ruleResponse.StatusCode);
+
+        var response = await _client.GetAsync($"/admin/api/resources/{resourceId}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        using var document = await JsonDocument.ParseAsync(stream);
+
+        var root = document.RootElement;
+        Assert.Equal(resourceId, root.GetProperty("id").GetString());
+        Assert.Equal("/profiles", root.GetProperty("routePath").GetString());
+
+        var fields = root.GetProperty("fields");
+        Assert.Equal(1, fields.GetArrayLength());
+        Assert.Equal("user", fields[0].GetProperty("name").GetString());
+
+        var records = root.GetProperty("records");
+        Assert.Equal(1, records.GetArrayLength());
+        var user = records[0].GetProperty("user");
+        Assert.Equal("Tom", user.GetProperty("name").GetString());
+        Assert.Equal("A-01", user.GetProperty("no").GetString());
+
+        var rules = root.GetProperty("rules");
+        Assert.Equal(1, rules.GetArrayLength());
+        Assert.Equal("GET", rules[0].GetProperty("httpMethod").GetString());
+        Assert.Equal("/profiles", rules[0].GetProperty("routePath").GetString());
+        Assert.Equal("single", rules[0].GetProperty("responseShape").GetString());
+    }
+
+    [Fact]
+    public async Task get_resource_by_id_should_return_404_when_resource_does_not_exist()
+    {
+        var response = await _client.GetAsync("/admin/api/resources/missing-resource");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
     public async Task post_fields_should_add_field_to_resource()
     {
         var createResponse = await _client.PostAsJsonAsync("/admin/api/resources", new

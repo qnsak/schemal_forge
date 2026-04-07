@@ -2,14 +2,22 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import {
   addAdminResourceField,
-  addAdminResourceRecord,
+  addAdminResourceTableRecord,
   addAdminResourceRule,
   createAdminResource,
+  getAdminResourceDetail,
   listAdminResources,
+  type AdminResourceDetail,
   type ResponseShape,
+  type TableRecordRowPayload,
 } from "@/lib/api/admin-resources"
 
 export const adminResourcesQueryKey = ["admin-resources"]
+export const adminResourceDetailQueryKeyPrefix = ["admin-resource-detail"]
+
+export function adminResourceDetailQueryKey(resourceId: string) {
+  return [...adminResourceDetailQueryKeyPrefix, resourceId]
+}
 
 export function useAdminResourcesQuery() {
   return useQuery({
@@ -29,6 +37,14 @@ export function useCreateAdminResourceMutation() {
   })
 }
 
+export function useAdminResourceDetailQuery(resourceId: string) {
+  return useQuery<AdminResourceDetail>({
+    queryKey: adminResourceDetailQueryKey(resourceId),
+    queryFn: () => getAdminResourceDetail(resourceId),
+    enabled: resourceId.length > 0,
+  })
+}
+
 export function useAddFieldMutation() {
   const queryClient = useQueryClient()
 
@@ -37,25 +53,25 @@ export function useAddFieldMutation() {
       addAdminResourceField(resourceId, name),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: adminResourcesQueryKey })
+      await queryClient.invalidateQueries({ queryKey: adminResourceDetailQueryKeyPrefix })
     },
   })
 }
 
-export function useAddRecordMutation() {
+export function useAddTableRecordMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: ({
       resourceId,
-      fieldName,
-      value,
+      rows,
     }: {
       resourceId: string
-      fieldName: string
-      value: string
-    }) => addAdminResourceRecord(resourceId, { [fieldName]: value }),
+      rows: TableRecordRowPayload[]
+    }) => addAdminResourceTableRecord(resourceId, rows),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: adminResourcesQueryKey })
+      await queryClient.invalidateQueries({ queryKey: adminResourceDetailQueryKeyPrefix })
     },
   })
 }
@@ -82,6 +98,7 @@ export function useAddRuleMutation() {
       }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: adminResourcesQueryKey })
+      await queryClient.invalidateQueries({ queryKey: adminResourceDetailQueryKeyPrefix })
     },
   })
 }

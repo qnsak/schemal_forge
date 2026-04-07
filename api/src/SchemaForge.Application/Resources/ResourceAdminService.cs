@@ -30,6 +30,12 @@ public sealed class ResourceAdminService
         return resources.Select(Map).ToArray();
     }
 
+    public async Task<ResourceDetailItem?> GetByIdAsync(string resourceId, CancellationToken cancellationToken)
+    {
+        var resource = await _repository.GetByIdAsync(resourceId, cancellationToken);
+        return resource is null ? null : MapDetail(resource);
+    }
+
     public async Task<ResourceListItem> AddFieldAsync(AddFieldCommand command, CancellationToken cancellationToken)
     {
         var resource = await _repository.GetByIdAsync(command.ResourceId, cancellationToken);
@@ -101,5 +107,25 @@ public sealed class ResourceAdminService
             resource.Definition.Fields.Count,
             resource.Definition.Records.Count,
             resource.Definition.ResponseRules.Count);
+    }
+
+    private static ResourceDetailItem MapDetail(ManagedResource resource)
+    {
+        var fields = resource.Definition.Fields
+            .Select(field => new ResourceDetailFieldItem(field.Name))
+            .ToArray();
+        var records = resource.Definition.Records
+            .Select(record => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(record.Values))
+            .ToArray();
+        var rules = resource.Definition.ResponseRules
+            .Select(rule => new ResourceDetailRuleItem(rule.HttpMethod, rule.RoutePath, rule.ResponseShape))
+            .ToArray();
+
+        return new ResourceDetailItem(
+            resource.Id,
+            resource.Definition.RoutePath,
+            fields,
+            records,
+            rules);
     }
 }

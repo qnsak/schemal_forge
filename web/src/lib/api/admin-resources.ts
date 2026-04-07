@@ -6,11 +6,35 @@ export interface AdminResource {
   ruleCount: number
 }
 
+export interface AdminResourceDetailField {
+  name: string
+}
+
+export interface AdminResourceDetailRule {
+  httpMethod: string
+  routePath: string
+  responseShape: ResponseShape
+}
+
+export interface AdminResourceDetail {
+  id: string
+  routePath: string
+  fields: AdminResourceDetailField[]
+  records: Record<string, unknown>[]
+  rules: AdminResourceDetailRule[]
+}
+
 export type ResponseShape = "single" | "list"
 
 export interface MockPreviewResult {
   status: number
   body: unknown | null
+}
+
+export interface TableRecordRowPayload {
+  name: string
+  parentName?: string
+  defaultValue: string
 }
 
 export class ApiError extends Error {
@@ -57,6 +81,16 @@ export async function createAdminResource(routePath: string): Promise<AdminResou
   return (await response.json()) as AdminResource
 }
 
+export async function getAdminResourceDetail(resourceId: string): Promise<AdminResourceDetail> {
+  const response = await fetch(`/admin/api/resources/${resourceId}`)
+
+  if (!response.ok) {
+    throw await parseError(response)
+  }
+
+  return (await response.json()) as AdminResourceDetail
+}
+
 export async function addAdminResourceField(resourceId: string, name: string): Promise<AdminResource> {
   const response = await fetch(`/admin/api/resources/${resourceId}/fields`, {
     method: "POST",
@@ -83,6 +117,25 @@ export async function addAdminResourceRecord(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ values }),
+  })
+
+  if (!response.ok) {
+    throw await parseError(response)
+  }
+
+  return (await response.json()) as AdminResource
+}
+
+export async function addAdminResourceTableRecord(
+  resourceId: string,
+  rows: TableRecordRowPayload[],
+): Promise<AdminResource> {
+  const response = await fetch(`/admin/api/resources/${resourceId}/records/table`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ rows }),
   })
 
   if (!response.ok) {

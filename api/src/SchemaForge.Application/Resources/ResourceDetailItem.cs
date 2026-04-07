@@ -1,0 +1,12 @@
+namespace SchemaForge.Application.Resources;
+
+public sealed record ResourceDetailItem(
+    string Id,
+    string RoutePath,
+    IReadOnlyCollection<ResourceDetailFieldItem> Fields,
+    IReadOnlyCollection<IReadOnlyDictionary<string, object?>> Records,
+    IReadOnlyCollection<ResourceDetailRuleItem> Rules);
+
+public sealed record ResourceDetailFieldItem(string Name);
+
+public sealed record ResourceDetailRuleItem(string HttpMethod, string RoutePath, string ResponseShape);

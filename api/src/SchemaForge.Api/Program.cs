@@ -40,6 +40,15 @@ app.MapGet("/admin/api/resources", async (
     return Results.Ok(resources);
 });
 
+app.MapGet("/admin/api/resources/{id}", async (
+    string id,
+    ResourceAdminService resourceAdminService,
+    CancellationToken cancellationToken) =>
+{
+    var resource = await resourceAdminService.GetByIdAsync(id, cancellationToken);
+    return resource is null ? Results.NotFound() : Results.Ok(resource);
+});
+
 app.MapPost("/admin/api/resources/{id}/fields", async (
     string id,
     AddFieldRequest request,

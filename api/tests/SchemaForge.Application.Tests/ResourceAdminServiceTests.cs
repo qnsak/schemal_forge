@@ -200,6 +200,58 @@ public sealed class ResourceAdminServiceTests
                 CancellationToken.None));
     }
 
+    [Fact]
+    public async Task should_return_resource_detail_with_fields_records_and_rules()
+    {
+        var repository = new InMemoryResourceDefinitionRepository();
+        var service = new ResourceAdminService(repository);
+
+        var resource = await service.CreateAsync(new CreateResourceCommand("/profiles"), CancellationToken.None);
+        await service.AddFieldAsync(new AddFieldCommand(resource.Id, "user"), CancellationToken.None);
+        await service.AddTableRecordAsync(
+            new AddTableRecordCommand(
+                resource.Id,
+                new[]
+                {
+                    new TableRecordRow("name", "user", "Tom"),
+                    new TableRecordRow("no", "user", "A-01"),
+                }),
+            CancellationToken.None);
+        await service.AddRuleAsync(
+            new AddRuleCommand(resource.Id, "GET", "/profiles", ResponseShapes.Single),
+            CancellationToken.None);
+
+        var detail = await service.GetByIdAsync(resource.Id, CancellationToken.None);
+
+        Assert.NotNull(detail);
+        Assert.Equal(resource.Id, detail.Id);
+        Assert.Equal("/profiles", detail.RoutePath);
+
+        var field = Assert.Single(detail.Fields);
+        Assert.Equal("user", field.Name);
+
+        var record = Assert.Single(detail.Records);
+        var user = Assert.IsType<Dictionary<string, object?>>(record["user"]);
+        Assert.Equal("Tom", user["name"]);
+        Assert.Equal("A-01", user["no"]);
+
+        var rule = Assert.Single(detail.Rules);
+        Assert.Equal("GET", rule.HttpMethod);
+        Assert.Equal("/profiles", rule.RoutePath);
+        Assert.Equal(ResponseShapes.Single, rule.ResponseShape);
+    }
+
+    [Fact]
+    public async Task should_return_null_when_getting_missing_resource_detail()
+    {
+        var repository = new InMemoryResourceDefinitionRepository();
+        var service = new ResourceAdminService(repository);
+
+        var detail = await service.GetByIdAsync("missing-resource", CancellationToken.None);
+
+        Assert.Null(detail);
+    }
+
     private sealed class InMemoryResourceDefinitionRepository : IResourceDefinitionRepository
     {
         private readonly List<ManagedResource> _resources = [];
