@@ -12,6 +12,45 @@ import {
 import { ApiError, previewMockResponse, type ResponseShape } from "@/lib/api/admin-resources"
 import { cn } from "@/lib/utils"
 
+type ActivityItem = {
+  id: string
+  kind: "field" | "record" | "rule" | "preview"
+  message: string
+  at: string
+}
+
+function formatLocalTime(iso: string) {
+  return new Date(iso).toLocaleTimeString()
+}
+
+function previewStatusClasses(status: number) {
+  if (status >= 200 && status < 300) {
+    return "bg-emerald-100 text-emerald-700"
+  }
+
+  if (status >= 400 && status < 500) {
+    return "bg-amber-100 text-amber-700"
+  }
+
+  if (status >= 500) {
+    return "bg-red-100 text-red-700"
+  }
+
+  return "bg-secondary text-foreground"
+}
+
+function InlineError({ message }: { message: string | null }) {
+  if (!message) {
+    return null
+  }
+
+  return (
+    <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+      {message}
+    </p>
+  )
+}
+
 export function ResourceDetailPage() {
   const { resourceId } = useParams({ from: "/resources/$resourceId" })
 
@@ -34,6 +73,9 @@ export function ResourceDetailPage() {
   const [ruleError, setRuleError] = useState<string | null>(null)
   const [previewPath, setPreviewPath] = useState("")
   const [previewError, setPreviewError] = useState<string | null>(null)
+  const [previewRequestedAt, setPreviewRequestedAt] = useState<string | null>(null)
+  const [lastPreviewPath, setLastPreviewPath] = useState<string | null>(null)
+  const [activity, setActivity] = useState<ActivityItem[]>([])
 
   const resources = resourcesQuery.data ?? []
   const selectedResource = resources.find((resource) => resource.id === resourceId) ?? null
@@ -46,6 +88,25 @@ export function ResourceDetailPage() {
     setRuleRoutePath(selectedResource.routePath)
     setPreviewPath(selectedResource.routePath)
   }, [selectedResource?.id])
+
+  function pushActivity(kind: ActivityItem["kind"], message: string) {
+    const item: ActivityItem = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      kind,
+      message,
+      at: new Date().toISOString(),
+    }
+
+    setActivity((prev) => [item, ...prev].slice(0, 8))
+  }
+
+  async function runPreview(path: string) {
+    const result = await previewMutation.mutateAsync(path)
+    const normalizedPath = path.startsWith("/") ? path : `/${path}`
+    setPreviewRequestedAt(new Date().toISOString())
+    setLastPreviewPath(normalizedPath)
+    pushActivity("preview", `Previewed /mock${normalizedPath} -> ${result.status}`)
+  }
 
   async function handleAddField(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -68,6 +129,7 @@ export function ResourceDetailPage() {
         resourceId: selectedResource.id,
         name: normalizedName,
       })
+      pushActivity("field", `Added field "${normalizedName}"`)
       setFieldName("")
       if (!recordFieldName) {
         setRecordFieldName(normalizedName)
@@ -104,6 +166,7 @@ export function ResourceDetailPage() {
         fieldName: normalizedFieldName,
         value: recordValue,
       })
+      pushActivity("record", `Added record: ${normalizedFieldName}="${recordValue}"`)
       setRecordValue("")
     } catch (error) {
       if (error instanceof ApiError) {
@@ -138,6 +201,7 @@ export function ResourceDetailPage() {
         routePath: normalizedRoutePath,
         responseShape: ruleShape,
       })
+      pushActivity("rule", `Added rule ${ruleHttpMethod} ${normalizedRoutePath} (${ruleShape})`)
     } catch (error) {
       if (error instanceof ApiError) {
         setRuleError(error.message)
@@ -160,7 +224,7 @@ export function ResourceDetailPage() {
     }
 
     try {
-      await previewMutation.mutateAsync(normalizedPath)
+      await runPreview(normalizedPath)
     } catch {
       setPreviewError("Could not call runtime preview. Please retry.")
     }
@@ -229,7 +293,7 @@ export function ResourceDetailPage() {
               placeholder="title"
               className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             />
-            {fieldError ? <p className="text-sm text-destructive">{fieldError}</p> : null}
+            <InlineError message={fieldError} />
             <Button type="submit" disabled={addFieldMutation.isPending}>
               {addFieldMutation.isPending ? "Adding..." : "Add Field"}
             </Button>
@@ -253,7 +317,7 @@ export function ResourceDetailPage() {
               placeholder="value"
               className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             />
-            {recordError ? <p className="text-sm text-destructive">{recordError}</p> : null}
+            <InlineError message={recordError} />
             <Button type="submit" disabled={addRecordMutation.isPending}>
               {addRecordMutation.isPending ? "Adding..." : "Add Record"}
             </Button>
@@ -285,7 +349,7 @@ export function ResourceDetailPage() {
               <option value="single">single</option>
               <option value="list">list</option>
             </select>
-            {ruleError ? <p className="text-sm text-destructive">{ruleError}</p> : null}
+            <InlineError message={ruleError} />
             <Button type="submit" disabled={addRuleMutation.isPending}>
               {addRuleMutation.isPending ? "Adding..." : "Add Rule"}
             </Button>
@@ -315,19 +379,50 @@ export function ResourceDetailPage() {
               placeholder="/articles"
               className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             />
-            {previewError ? <p className="mt-2 text-sm text-destructive">{previewError}</p> : null}
+            <InlineError message={previewError} />
           </div>
-          <Button type="submit" className="mt-0 sm:mt-8" disabled={previewMutation.isPending}>
-            {previewMutation.isPending ? "Previewing..." : "Preview GET /mock"}
-          </Button>
+          <div className="mt-0 flex gap-2 sm:mt-8">
+            <Button type="submit" disabled={previewMutation.isPending}>
+              {previewMutation.isPending ? "Previewing..." : "Preview GET /mock"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!lastPreviewPath || previewMutation.isPending}
+              onClick={() => {
+                if (!lastPreviewPath) {
+                  return
+                }
+                setPreviewError(null)
+                void runPreview(lastPreviewPath).catch(() => {
+                  setPreviewError("Could not call runtime preview. Please retry.")
+                })
+              }}
+            >
+              Re-run
+            </Button>
+          </div>
         </form>
 
         <div className="mt-5 rounded-xl border border-border bg-background p-4">
           {previewMutation.data ? (
             <div className="space-y-3">
-              <p className="text-sm text-foreground">
-                HTTP status: <span className="font-semibold">{previewMutation.data.status}</span>
-              </p>
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-foreground">HTTP status:</span>
+                <span
+                  className={cn(
+                    "rounded-full px-2 py-1 text-xs font-semibold",
+                    previewStatusClasses(previewMutation.data.status),
+                  )}
+                >
+                  {previewMutation.data.status}
+                </span>
+                {previewRequestedAt ? (
+                  <span className="text-muted-foreground">
+                    Last request at {formatLocalTime(previewRequestedAt)}
+                  </span>
+                ) : null}
+              </div>
               <pre className="overflow-x-auto rounded-md bg-secondary/60 p-3 text-xs text-foreground">
                 {JSON.stringify(previewMutation.data.body, null, 2)}
               </pre>
@@ -336,6 +431,30 @@ export function ResourceDetailPage() {
             <p className="text-sm text-muted-foreground">
               No preview yet. Run a preview request to inspect runtime output.
             </p>
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-[28px] border border-border bg-card/90 p-8 shadow-sm">
+        <p className="text-sm font-medium tracking-[0.22em] text-muted-foreground uppercase">
+          Recent Activity
+        </p>
+        <h4 className="mt-3 text-2xl font-semibold text-foreground">Latest operations</h4>
+        <div className="mt-4 space-y-2">
+          {activity.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No operations yet. Use the forms above to start configuring this resource.
+            </p>
+          ) : (
+            activity.map((item) => (
+              <div key={item.id} className="rounded-xl border border-border bg-background p-3 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-foreground">{item.message}</span>
+                  <span className="text-xs text-muted-foreground">{formatLocalTime(item.at)}</span>
+                </div>
+                <p className="mt-1 text-xs uppercase tracking-[0.16em] text-muted-foreground">{item.kind}</p>
+              </div>
+            ))
           )}
         </div>
       </div>
