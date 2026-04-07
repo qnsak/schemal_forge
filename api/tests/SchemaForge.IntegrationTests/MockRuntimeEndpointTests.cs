@@ -1,0 +1,101 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+
+namespace SchemaForge.IntegrationTests;
+
+public sealed class MockRuntimeEndpointTests : IClassFixture<WebApplicationFactory<Program>>
+{
+    private readonly HttpClient _client;
+
+    public MockRuntimeEndpointTests(WebApplicationFactory<Program> factory)
+    {
+        _client = factory.CreateClient();
+    }
+
+    [Fact]
+    public async Task get_mock_article_should_return_200_and_expected_json()
+    {
+        var response = await _client.GetAsync("/mock/article");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        using var document = await JsonDocument.ParseAsync(stream);
+
+        var root = document.RootElement;
+
+        Assert.Equal(1, root.GetProperty("id").GetInt32());
+        Assert.Equal("Hello SchemaForge", root.GetProperty("name").GetString());
+        Assert.Equal("First seeded article record", root.GetProperty("context").GetString());
+        Assert.Equal("2026-03-31", root.GetProperty("date").GetString());
+    }
+
+    [Fact]
+    public async Task get_mock_article_should_continue_to_work_after_admin_resource_creation()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "/articles",
+        });
+
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+
+        var response = await _client.GetAsync("/mock/article");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        using var document = await JsonDocument.ParseAsync(stream);
+
+        var root = document.RootElement;
+
+        Assert.Equal(1, root.GetProperty("id").GetInt32());
+        Assert.Equal("Hello SchemaForge", root.GetProperty("name").GetString());
+        Assert.Equal("First seeded article record", root.GetProperty("context").GetString());
+        Assert.Equal("2026-03-31", root.GetProperty("date").GetString());
+    }
+
+    [Fact]
+    public async Task get_mock_dynamic_resource_should_return_created_record_after_rule_is_added()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "/articles-dynamic",
+        });
+
+        await using var createStream = await createResponse.Content.ReadAsStreamAsync();
+        using var createDocument = await JsonDocument.ParseAsync(createStream);
+        var resourceId = createDocument.RootElement.GetProperty("id").GetString();
+
+        await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/fields", new
+        {
+            name = "title",
+        });
+
+        await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/records", new
+        {
+            values = new
+            {
+                title = "Dynamic Article",
+            },
+        });
+
+        await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/rules", new
+        {
+            httpMethod = "GET",
+            routePath = "/articles-dynamic",
+            responseShape = "single",
+        });
+
+        var response = await _client.GetAsync("/mock/articles-dynamic");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        using var document = await JsonDocument.ParseAsync(stream);
+
+        Assert.Equal("Dynamic Article", document.RootElement.GetProperty("title").GetString());
+    }
+}

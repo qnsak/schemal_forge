@@ -1,0 +1,47 @@
+# macOS
+.DS_Store
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Frontend
+web/node_modules/
+web/dist/
+web/.vite/
+web/coverage/
+
+# .NET build artifacts
+api/**/bin/
+api/**/obj/
+api/TestResults/
+api/**/TestResults/
+*.user
+*.suo
+
+# Python tests
+tests/api/.venv/
+tests/api/__pycache__/
+tests/api/.pytest_cache/
+*.pyc
+*.pyo
+*.pyd
+
+# Coverage and reports
+coverage/
+coverage.xml
+*.coverage
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*

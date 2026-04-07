@@ -1,0 +1,77 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  --background: oklch(0.978 0.015 84.41);
+  --foreground: oklch(0.283 0.026 64.63);
+  --card: oklch(0.992 0.01 90.33);
+  --card-foreground: oklch(0.283 0.026 64.63);
+  --popover: oklch(0.992 0.01 90.33);
+  --popover-foreground: oklch(0.283 0.026 64.63);
+  --primary: oklch(0.575 0.124 52.72);
+  --primary-foreground: oklch(0.985 0.01 95.1);
+  --secondary: oklch(0.942 0.021 84.28);
+  --secondary-foreground: oklch(0.335 0.029 59.25);
+  --muted: oklch(0.947 0.016 87.58);
+  --muted-foreground: oklch(0.521 0.021 63.11);
+  --accent: oklch(0.918 0.028 75.38);
+  --accent-foreground: oklch(0.283 0.026 64.63);
+  --border: oklch(0.886 0.018 80.44);
+  --input: oklch(0.886 0.018 80.44);
+  --ring: oklch(0.575 0.124 52.72);
+  --radius: 1rem;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  @apply border-border;
+}
+
+html {
+  min-height: 100%;
+  background:
+    radial-gradient(circle at top left, rgba(201, 138, 67, 0.2), transparent 32%),
+    linear-gradient(180deg, #f8f1e5, #f1e6d7);
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  font-family:
+    "Satoshi",
+    "Avenir Next",
+    "Segoe UI",
+    sans-serif;
+  @apply bg-transparent text-foreground;
+}
+
+#root {
+  min-height: 100vh;
+}

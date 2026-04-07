@@ -1,0 +1,299 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+
+namespace SchemaForge.IntegrationTests;
+
+public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFactory<Program>>
+{
+    private readonly HttpClient _client;
+
+    public AdminResourcesEndpointTests(WebApplicationFactory<Program> factory)
+    {
+        _client = factory.CreateClient();
+    }
+
+    [Fact]
+    public async Task post_resources_should_create_resource()
+    {
+        var response = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "/articles",
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        using var document = await JsonDocument.ParseAsync(stream);
+
+        var root = document.RootElement;
+
+        Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("id").GetString()));
+        Assert.Equal("/articles", root.GetProperty("routePath").GetString());
+        Assert.Equal(0, root.GetProperty("fieldCount").GetInt32());
+        Assert.Equal(0, root.GetProperty("recordCount").GetInt32());
+        Assert.Equal(0, root.GetProperty("ruleCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task post_resources_should_normalize_route_path()
+    {
+        var response = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "articles",
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        using var document = await JsonDocument.ParseAsync(stream);
+
+        Assert.Equal("/articles", document.RootElement.GetProperty("routePath").GetString());
+    }
+
+    [Fact]
+    public async Task post_resources_should_return_created_location()
+    {
+        var response = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "/articles",
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.NotNull(response.Headers.Location);
+        Assert.Contains("/admin/api/resources/", response.Headers.Location!.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task post_resources_should_reject_empty_route_path()
+    {
+        var response = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "   ",
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task get_resources_should_return_created_resource()
+    {
+        await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "/articles",
+        });
+
+        var response = await _client.GetAsync("/admin/api/resources");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        using var document = await JsonDocument.ParseAsync(stream);
+
+        var resource = document.RootElement
+            .EnumerateArray()
+            .FirstOrDefault(resource => resource.GetProperty("routePath").GetString() == "/articles");
+
+        Assert.Equal(JsonValueKind.Object, resource.ValueKind);
+        Assert.False(string.IsNullOrWhiteSpace(resource.GetProperty("id").GetString()));
+        Assert.Equal("/articles", resource.GetProperty("routePath").GetString());
+    }
+
+    [Fact]
+    public async Task post_fields_should_add_field_to_resource()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "/articles",
+        });
+
+        await using var createStream = await createResponse.Content.ReadAsStreamAsync();
+        using var createDocument = await JsonDocument.ParseAsync(createStream);
+        var resourceId = createDocument.RootElement.GetProperty("id").GetString();
+
+        var response = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/fields", new
+        {
+            name = "title",
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        using var document = await JsonDocument.ParseAsync(stream);
+
+        Assert.Equal(resourceId, document.RootElement.GetProperty("id").GetString());
+        Assert.Equal(1, document.RootElement.GetProperty("fieldCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task post_fields_should_return_404_when_resource_does_not_exist()
+    {
+        var response = await _client.PostAsJsonAsync("/admin/api/resources/missing-resource/fields", new
+        {
+            name = "title",
+        });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task post_fields_should_reject_duplicate_field_names()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "/articles",
+        });
+
+        await using var createStream = await createResponse.Content.ReadAsStreamAsync();
+        using var createDocument = await JsonDocument.ParseAsync(createStream);
+        var resourceId = createDocument.RootElement.GetProperty("id").GetString();
+
+        var firstResponse = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/fields", new
+        {
+            name = "title",
+        });
+
+        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+
+        var secondResponse = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/fields", new
+        {
+            name = "title",
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, secondResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task post_records_should_persist_record()
+    {
+        var resourceId = await CreateResourceWithFieldAsync("/articles", "title");
+
+        var response = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/records", new
+        {
+            values = new
+            {
+                title = "Hello SchemaForge",
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        using var document = await JsonDocument.ParseAsync(stream);
+
+        Assert.Equal(resourceId, document.RootElement.GetProperty("id").GetString());
+        Assert.Equal(1, document.RootElement.GetProperty("recordCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task post_records_should_reject_unknown_fields()
+    {
+        var resourceId = await CreateResourceWithFieldAsync("/articles", "title");
+
+        var response = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/records", new
+        {
+            values = new
+            {
+                unknownField = "Hello SchemaForge",
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task post_records_should_return_404_when_resource_does_not_exist()
+    {
+        var response = await _client.PostAsJsonAsync("/admin/api/resources/missing-resource/records", new
+        {
+            values = new
+            {
+                title = "Hello SchemaForge",
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task post_rules_should_persist_rule()
+    {
+        var resourceId = await CreateResourceWithFieldAsync("/articles", "title");
+
+        var response = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/rules", new
+        {
+            httpMethod = "GET",
+            routePath = "/articles",
+            responseShape = "single",
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        using var document = await JsonDocument.ParseAsync(stream);
+
+        Assert.Equal(resourceId, document.RootElement.GetProperty("id").GetString());
+        Assert.Equal(1, document.RootElement.GetProperty("ruleCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task post_rules_should_reject_duplicate_rules()
+    {
+        var resourceId = await CreateResourceWithFieldAsync("/articles", "title");
+
+        var firstResponse = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/rules", new
+        {
+            httpMethod = "GET",
+            routePath = "/articles",
+            responseShape = "single",
+        });
+
+        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+
+        var secondResponse = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/rules", new
+        {
+            httpMethod = "GET",
+            routePath = "/articles",
+            responseShape = "single",
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, secondResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task post_rules_should_return_404_when_resource_does_not_exist()
+    {
+        var response = await _client.PostAsJsonAsync("/admin/api/resources/missing-resource/rules", new
+        {
+            httpMethod = "GET",
+            routePath = "/articles",
+            responseShape = "single",
+        });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    private async Task<string> CreateResourceWithFieldAsync(string routePath, string fieldName)
+    {
+        var createResponse = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath,
+        });
+
+        await using var createStream = await createResponse.Content.ReadAsStreamAsync();
+        using var createDocument = await JsonDocument.ParseAsync(createStream);
+        var resourceId = createDocument.RootElement.GetProperty("id").GetString();
+
+        Assert.False(string.IsNullOrWhiteSpace(resourceId));
+
+        var fieldResponse = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/fields", new
+        {
+            name = fieldName,
+        });
+
+        Assert.Equal(HttpStatusCode.OK, fieldResponse.StatusCode);
+
+        return resourceId!;
+    }
+}
