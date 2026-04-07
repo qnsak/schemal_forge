@@ -96,6 +96,38 @@ app.MapPost("/admin/api/resources/{id}/records", async (
     }
 });
 
+app.MapPost("/admin/api/resources/{id}/records/table", async (
+    string id,
+    AddTableRecordRequest request,
+    ResourceAdminService resourceAdminService,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var resource = await resourceAdminService.AddTableRecordAsync(
+            new AddTableRecordCommand(
+                id,
+                request.Rows
+                    .Select(row => new TableRecordRow(row.Name, row.ParentName, row.DefaultValue))
+                    .ToArray()),
+            cancellationToken);
+
+        return Results.Ok(resource);
+    }
+    catch (KeyNotFoundException)
+    {
+        return Results.NotFound();
+    }
+    catch (ArgumentException exception)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+    catch (InvalidOperationException exception)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+});
+
 app.MapPost("/admin/api/resources/{id}/rules", async (
     string id,
     AddRuleRequest request,
@@ -148,4 +180,6 @@ public partial class Program;
 internal sealed record CreateResourceRequest(string RoutePath);
 internal sealed record AddFieldRequest(string Name);
 internal sealed record AddRecordRequest(Dictionary<string, object?> Values);
+internal sealed record AddTableRecordRequest(IReadOnlyCollection<AddTableRecordRowRequest> Rows);
+internal sealed record AddTableRecordRowRequest(string Name, string? ParentName, string DefaultValue);
 internal sealed record AddRuleRequest(string HttpMethod, string RoutePath, string ResponseShape);

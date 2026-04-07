@@ -217,6 +217,60 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
     }
 
     [Fact]
+    public async Task post_table_records_should_persist_nested_record()
+    {
+        var resourceId = await CreateResourceWithFieldAsync("/profiles", "user");
+
+        var response = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/records/table", new
+        {
+            rows = new[]
+            {
+                new
+                {
+                    name = "name",
+                    parentName = "user",
+                    defaultValue = "Tom",
+                },
+                new
+                {
+                    name = "no",
+                    parentName = "user",
+                    defaultValue = "A-01",
+                },
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        using var document = await JsonDocument.ParseAsync(stream);
+
+        Assert.Equal(resourceId, document.RootElement.GetProperty("id").GetString());
+        Assert.Equal(1, document.RootElement.GetProperty("recordCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task post_table_records_should_reject_invalid_rows()
+    {
+        var resourceId = await CreateResourceWithFieldAsync("/profiles", "user");
+
+        var response = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/records/table", new
+        {
+            rows = new[]
+            {
+                new
+                {
+                    name = "user",
+                    parentName = "user",
+                    defaultValue = "self",
+                },
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
     public async Task post_rules_should_persist_rule()
     {
         var resourceId = await CreateResourceWithFieldAsync("/articles", "title");

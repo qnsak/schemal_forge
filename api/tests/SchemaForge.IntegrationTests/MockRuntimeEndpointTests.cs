@@ -98,4 +98,59 @@ public sealed class MockRuntimeEndpointTests : IClassFixture<WebApplicationFacto
 
         Assert.Equal("Dynamic Article", document.RootElement.GetProperty("title").GetString());
     }
+
+    [Fact]
+    public async Task get_mock_dynamic_resource_should_return_nested_record_from_table_rows()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "/profiles-dynamic",
+        });
+
+        await using var createStream = await createResponse.Content.ReadAsStreamAsync();
+        using var createDocument = await JsonDocument.ParseAsync(createStream);
+        var resourceId = createDocument.RootElement.GetProperty("id").GetString();
+
+        await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/fields", new
+        {
+            name = "user",
+        });
+
+        await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/records/table", new
+        {
+            rows = new[]
+            {
+                new
+                {
+                    name = "name",
+                    parentName = "user",
+                    defaultValue = "Tom",
+                },
+                new
+                {
+                    name = "no",
+                    parentName = "user",
+                    defaultValue = "A-01",
+                },
+            },
+        });
+
+        await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/rules", new
+        {
+            httpMethod = "GET",
+            routePath = "/profiles-dynamic",
+            responseShape = "single",
+        });
+
+        var response = await _client.GetAsync("/mock/profiles-dynamic");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        using var document = await JsonDocument.ParseAsync(stream);
+
+        var user = document.RootElement.GetProperty("user");
+        Assert.Equal("Tom", user.GetProperty("name").GetString());
+        Assert.Equal("A-01", user.GetProperty("no").GetString());
+    }
 }
