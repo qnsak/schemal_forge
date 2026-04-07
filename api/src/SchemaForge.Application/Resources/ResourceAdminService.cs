@@ -64,6 +64,17 @@ public sealed class ResourceAdminService
         return Map(updatedResource);
     }
 
+    public async Task<ResourceListItem> AddTableRecordAsync(
+        AddTableRecordCommand command,
+        CancellationToken cancellationToken)
+    {
+        var values = TableRecordComposer.Compose(command.Rows);
+
+        return await AddRecordAsync(
+            new AddRecordCommand(command.ResourceId, values),
+            cancellationToken);
+    }
+
     public async Task<ResourceListItem> AddRuleAsync(AddRuleCommand command, CancellationToken cancellationToken)
     {
         var resource = await _repository.GetByIdAsync(command.ResourceId, cancellationToken);

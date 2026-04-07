@@ -133,6 +133,34 @@ public sealed class ResourceAdminServiceTests
     }
 
     [Fact]
+    public async Task should_create_nested_record_from_table_rows()
+    {
+        var repository = new InMemoryResourceDefinitionRepository();
+        var service = new ResourceAdminService(repository);
+
+        var resource = await service.CreateAsync(new CreateResourceCommand("/profiles"), CancellationToken.None);
+        await service.AddFieldAsync(new AddFieldCommand(resource.Id, "user"), CancellationToken.None);
+
+        var updated = await service.AddTableRecordAsync(
+            new AddTableRecordCommand(
+                resource.Id,
+                new[]
+                {
+                    new TableRecordRow("name", "user", "Tom"),
+                    new TableRecordRow("no", "user", "A-01"),
+                }),
+            CancellationToken.None);
+
+        Assert.Equal(1, updated.RecordCount);
+
+        var storedResource = (await repository.GetAllAsync(CancellationToken.None)).Single();
+        var record = Assert.Single(storedResource.Definition.Records);
+        var user = Assert.IsType<Dictionary<string, object?>>(record.Values["user"]);
+        Assert.Equal("Tom", user["name"]);
+        Assert.Equal("A-01", user["no"]);
+    }
+
+    [Fact]
     public async Task should_add_rule_to_resource()
     {
         var repository = new InMemoryResourceDefinitionRepository();
