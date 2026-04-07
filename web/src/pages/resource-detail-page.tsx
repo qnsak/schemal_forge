@@ -73,6 +73,7 @@ export function ResourceDetailPage() {
   const [ruleError, setRuleError] = useState<string | null>(null)
   const [previewPath, setPreviewPath] = useState("")
   const [previewError, setPreviewError] = useState<string | null>(null)
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle")
   const [previewRequestedAt, setPreviewRequestedAt] = useState<string | null>(null)
   const [lastPreviewPath, setLastPreviewPath] = useState<string | null>(null)
   const [activity, setActivity] = useState<ActivityItem[]>([])
@@ -106,6 +107,11 @@ export function ResourceDetailPage() {
     setPreviewRequestedAt(new Date().toISOString())
     setLastPreviewPath(normalizedPath)
     pushActivity("preview", `Previewed /mock${normalizedPath} -> ${result.status}`)
+  }
+
+  function normalizePath(path: string) {
+    const trimmed = path.trim()
+    return trimmed.startsWith("/") ? trimmed : `/${trimmed}`
   }
 
   async function handleAddField(event: FormEvent<HTMLFormElement>) {
@@ -221,6 +227,40 @@ export function ResourceDetailPage() {
     if (!normalizedPath) {
       setPreviewError("Preview path is required.")
       return
+    }
+
+    try {
+      await runPreview(normalizedPath)
+    } catch {
+      setPreviewError("Could not call runtime preview. Please retry.")
+    }
+  }
+
+  async function handleCopyMockUrl() {
+    setPreviewError(null)
+    setCopyStatus("idle")
+
+    const normalizedPath = previewPath.trim()
+
+    if (!normalizedPath) {
+      setPreviewError("Preview path is required.")
+      return
+    }
+
+    const routePath = normalizePath(normalizedPath)
+    const mockUrl = `http://localhost:5091/mock${routePath}`
+
+    try {
+      if (!navigator.clipboard) {
+        throw new Error("Clipboard API is unavailable.")
+      }
+
+      await navigator.clipboard.writeText(mockUrl)
+      setCopyStatus("copied")
+      pushActivity("preview", `Copied mock URL ${mockUrl}`)
+    } catch {
+      setCopyStatus("failed")
+      setPreviewError("Could not copy mock URL. Please check browser permissions.")
     }
 
     try {
@@ -388,6 +428,16 @@ export function ResourceDetailPage() {
             <Button
               type="button"
               variant="outline"
+              disabled={previewMutation.isPending}
+              onClick={() => {
+                void handleCopyMockUrl()
+              }}
+            >
+              {copyStatus === "copied" ? "Copied" : "Copy Mock URL"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
               disabled={!lastPreviewPath || previewMutation.isPending}
               onClick={() => {
                 if (!lastPreviewPath) {
@@ -403,6 +453,11 @@ export function ResourceDetailPage() {
             </Button>
           </div>
         </form>
+        {copyStatus === "failed" ? (
+          <p className="mt-2 text-sm text-destructive">
+            Copy failed.
+          </p>
+        ) : null}
 
         <div className="mt-5 rounded-xl border border-border bg-background p-4">
           {previewMutation.data ? (
