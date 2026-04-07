@@ -66,7 +66,7 @@ web-install:
 web-npm-install: web-install
 
 web-dev:
-	$(COMPOSE) exec web npm run dev -- --host 0.0.0.0
+	$(COMPOSE) exec web sh -lc 'VITE_API_PROXY_TARGET=http://api:5000 npm run dev -- --host 0.0.0.0'
 
 web-build:
 	$(COMPOSE) exec web npm run build

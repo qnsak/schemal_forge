@@ -6,6 +6,7 @@ import {
 
 import { AppShell } from "@/components/app-shell"
 import { DashboardPage } from "@/pages/dashboard-page"
+import { ResourceDetailPage } from "@/pages/resource-detail-page"
 import { ResourcesPage } from "@/pages/resources-page"
 
 const rootRoute = createRootRoute({
@@ -24,7 +25,13 @@ const resourcesRoute = createRoute({
   component: ResourcesPage,
 })
 
-const routeTree = rootRoute.addChildren([dashboardRoute, resourcesRoute])
+const resourceDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/resources/$resourceId",
+  component: ResourceDetailPage,
+})
+
+const routeTree = rootRoute.addChildren([dashboardRoute, resourcesRoute, resourceDetailRoute])
 
 export const router = createRouter({
   routeTree,

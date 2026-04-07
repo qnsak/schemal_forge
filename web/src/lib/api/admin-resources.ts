@@ -1,0 +1,143 @@
+export interface AdminResource {
+  id: string
+  routePath: string
+  fieldCount: number
+  recordCount: number
+  ruleCount: number
+}
+
+export type ResponseShape = "single" | "list"
+
+export interface MockPreviewResult {
+  status: number
+  body: unknown | null
+}
+
+export class ApiError extends Error {
+  status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function parseError(response: Response): Promise<ApiError> {
+  try {
+    const body = (await response.json()) as { error?: string }
+    return new ApiError(response.status, body.error ?? `Request failed with ${response.status}.`)
+  } catch {
+    return new ApiError(response.status, `Request failed with ${response.status}.`)
+  }
+}
+
+export async function listAdminResources(): Promise<AdminResource[]> {
+  const response = await fetch("/admin/api/resources")
+
+  if (!response.ok) {
+    throw await parseError(response)
+  }
+
+  return (await response.json()) as AdminResource[]
+}
+
+export async function createAdminResource(routePath: string): Promise<AdminResource> {
+  const response = await fetch("/admin/api/resources", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ routePath }),
+  })
+
+  if (!response.ok) {
+    throw await parseError(response)
+  }
+
+  return (await response.json()) as AdminResource
+}
+
+export async function addAdminResourceField(resourceId: string, name: string): Promise<AdminResource> {
+  const response = await fetch(`/admin/api/resources/${resourceId}/fields`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ name }),
+  })
+
+  if (!response.ok) {
+    throw await parseError(response)
+  }
+
+  return (await response.json()) as AdminResource
+}
+
+export async function addAdminResourceRecord(
+  resourceId: string,
+  values: Record<string, string>,
+): Promise<AdminResource> {
+  const response = await fetch(`/admin/api/resources/${resourceId}/records`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ values }),
+  })
+
+  if (!response.ok) {
+    throw await parseError(response)
+  }
+
+  return (await response.json()) as AdminResource
+}
+
+export async function addAdminResourceRule(
+  resourceId: string,
+  payload: {
+    httpMethod: string
+    routePath: string
+    responseShape: ResponseShape
+  },
+): Promise<AdminResource> {
+  const response = await fetch(`/admin/api/resources/${resourceId}/rules`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  })
+
+  if (!response.ok) {
+    throw await parseError(response)
+  }
+
+  return (await response.json()) as AdminResource
+}
+
+export async function previewMockResponse(path: string): Promise<MockPreviewResult> {
+  const trimmed = path.trim()
+  const normalizedPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`
+
+  const response = await fetch(`/mock${normalizedPath}`)
+  const text = await response.text()
+
+  if (!text) {
+    return {
+      status: response.status,
+      body: null,
+    }
+  }
+
+  try {
+    return {
+      status: response.status,
+      body: JSON.parse(text) as unknown,
+    }
+  } catch {
+    return {
+      status: response.status,
+      body: text,
+    }
+  }
+}
