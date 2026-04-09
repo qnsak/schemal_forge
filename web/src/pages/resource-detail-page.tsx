@@ -61,6 +61,12 @@ type CasePreviewState = {
     | null
   effectiveTemplateText: string | null
   error: string | null
+  caseEvaluations: Array<{
+    casePriority: number
+    result: "matched" | "missing-key" | "value-mismatch" | "skipped-after-match"
+    conditionText: string
+    actualValues: string[]
+  }>
 }
 
 type CaseConditionPreset = {
@@ -139,23 +145,92 @@ function buildCasePreviewState(
     : queryInput.trim()
   const queryParams = new URLSearchParams(paramsText)
   const normalizedCases = reindexResponseCases(responseCases)
+  const caseEvaluations: CasePreviewState["caseEvaluations"] = []
 
   const matchedCase = normalizedCases.find((responseCase) => {
     if (responseCase.conditions.length === 0) {
       return false
     }
 
-    return responseCase.conditions.every((condition) => {
+    const conditionResults = responseCase.conditions.map((condition) => {
       const key = condition.queryKey.trim()
       const value = condition.queryValue.trim()
 
       if (!key || !value) {
-        return false
+        return {
+          ok: false,
+          conditionText: `${key}=${value}`,
+          actualValues: [] as string[],
+          reason: "missing-key" as const,
+        }
       }
 
-      return queryParams.getAll(key).includes(value)
+      const values = queryParams.getAll(key)
+      if (values.length === 0) {
+        return {
+          ok: false,
+          conditionText: `${key}=${value}`,
+          actualValues: [],
+          reason: "missing-key" as const,
+        }
+      }
+
+      if (!values.includes(value)) {
+        return {
+          ok: false,
+          conditionText: `${key}=${value}`,
+          actualValues: values,
+          reason: "value-mismatch" as const,
+        }
+      }
+
+      return {
+        ok: true,
+        conditionText: `${key}=${value}`,
+        actualValues: values,
+        reason: "matched" as const,
+      }
     })
+
+    const firstFailed = conditionResults.find((item) => !item.ok)
+    if (firstFailed) {
+      caseEvaluations.push({
+        casePriority: responseCase.priority,
+        result: firstFailed.reason,
+        conditionText: firstFailed.conditionText,
+        actualValues: firstFailed.actualValues,
+      })
+      return false
+    }
+
+    caseEvaluations.push({
+      casePriority: responseCase.priority,
+      result: "matched",
+      conditionText: responseCase.conditions
+        .map((condition) => `${condition.queryKey.trim()}=${condition.queryValue.trim()}`)
+        .join(" & "),
+      actualValues: [],
+    })
+    return true
   })
+
+  if (matchedCase) {
+    const matchedIndex = normalizedCases.findIndex((item) => item.id === matchedCase.id)
+    for (let index = matchedIndex + 1; index < normalizedCases.length; index += 1) {
+      const item = normalizedCases[index]
+      if (!item) {
+        continue
+      }
+      caseEvaluations.push({
+        casePriority: item.priority,
+        result: "skipped-after-match",
+        conditionText: item.conditions
+          .map((condition) => `${condition.queryKey.trim()}=${condition.queryValue.trim()}`)
+          .join(" & "),
+        actualValues: [],
+      })
+    }
+  }
 
   if (matchedCase) {
     const matchedTemplate = parseTemplateByShape(shape, matchedCase.templateText)
@@ -169,6 +244,7 @@ function buildCasePreviewState(
         },
         effectiveTemplateText: null,
         error: `Case ${matchedCase.priority}: ${matchedTemplate.error}`,
+        caseEvaluations,
       }
     }
 
@@ -181,6 +257,7 @@ function buildCasePreviewState(
       },
       effectiveTemplateText: JSON.stringify(matchedTemplate.value, null, 2),
       error: null,
+      caseEvaluations,
     }
   }
 
@@ -190,6 +267,7 @@ function buildCasePreviewState(
       matchedCase: null,
       effectiveTemplateText: null,
       error: `Default template: ${defaultTemplate.error}`,
+      caseEvaluations,
     }
   }
 
@@ -197,6 +275,7 @@ function buildCasePreviewState(
     matchedCase: null,
     effectiveTemplateText: JSON.stringify(defaultTemplate.value, null, 2),
     error: null,
+    caseEvaluations,
   }
 }
 
@@ -1574,6 +1653,24 @@ export function ResourceDetailPage() {
                   ? `Matched case #${casePreviewState.matchedCase.priority} (${casePreviewState.matchedCase.conditionText})`
                   : "Matched case: default response"}
               </p>
+              {casePreviewState.caseEvaluations.length > 0 ? (
+                <div className="mt-2 rounded-md border border-border bg-muted/20 p-2 text-xs text-foreground">
+                  <p className="font-medium">Mismatch Details</p>
+                  <ul className="mt-1 space-y-1">
+                    {casePreviewState.caseEvaluations.map((evaluation) => (
+                      <li key={`preview-eval-${evaluation.casePriority}-${evaluation.conditionText}`}>
+                        {evaluation.result === "matched"
+                          ? `Case #${evaluation.casePriority}: matched (${evaluation.conditionText})`
+                          : evaluation.result === "missing-key"
+                            ? `Case #${evaluation.casePriority}: missing key (${evaluation.conditionText})`
+                            : evaluation.result === "value-mismatch"
+                              ? `Case #${evaluation.casePriority}: value mismatch (${evaluation.conditionText}), actual: ${evaluation.actualValues.join(", ")}`
+                              : `Case #${evaluation.casePriority}: skipped after higher-priority match`}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
               {casePreviewState.error ? (
                 <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                   {casePreviewState.error}

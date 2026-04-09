@@ -419,6 +419,33 @@ describe("ResourceDetailPage", () => {
     expect(screen.getByText("Matched case #1 (status=active & role=admin)")).toBeInTheDocument()
   })
 
+  it("shows mismatch details for each case in preview", () => {
+    const queryClient = new QueryClient()
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+
+    const queryKeyInputs = screen.getAllByPlaceholderText("query key")
+    const queryValueInputs = screen.getAllByPlaceholderText("query value")
+    fireEvent.change(queryKeyInputs[0], { target: { value: "status" } })
+    fireEvent.change(queryValueInputs[0], { target: { value: "active" } })
+    fireEvent.change(queryKeyInputs[1], { target: { value: "role" } })
+    fireEvent.change(queryValueInputs[1], { target: { value: "admin" } })
+
+    fireEvent.change(screen.getByLabelText("case preview query"), {
+      target: { value: "status=draft&role=guest" },
+    })
+    expect(screen.getByText("Mismatch Details")).toBeInTheDocument()
+    expect(screen.getByText("Case #1: value mismatch (status=active), actual: draft")).toBeInTheDocument()
+    expect(screen.getByText("Case #2: value mismatch (role=admin), actual: guest")).toBeInTheDocument()
+  })
+
   it("falls back to default template when no case matches in case preview", () => {
     const queryClient = new QueryClient()
 
