@@ -240,4 +240,100 @@ public sealed class MockRuntimeEndpointTests : IClassFixture<WebApplicationFacto
         using var fallbackDocument = await JsonDocument.ParseAsync(fallbackStream);
         Assert.Equal("Default", fallbackDocument.RootElement.GetProperty("name").GetString());
     }
+
+    [Fact]
+    public async Task get_mock_dynamic_resource_should_use_lower_priority_case_when_multiple_cases_match()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "/template-priority",
+        });
+
+        await using var createStream = await createResponse.Content.ReadAsStreamAsync();
+        using var createDocument = await JsonDocument.ParseAsync(createStream);
+        var resourceId = createDocument.RootElement.GetProperty("id").GetString();
+
+        var saveResponse = await _client.PutAsJsonAsync($"/admin/api/resources/{resourceId}/response", new
+        {
+            routePath = "/template-priority",
+            responseShape = "single",
+            responseTemplate = new
+            {
+                name = "Default",
+            },
+            cases = new[]
+            {
+                new
+                {
+                    priority = 5,
+                    queryKey = "status",
+                    queryValue = "active",
+                    responseTemplate = new
+                    {
+                        name = "Low Priority",
+                    },
+                },
+                new
+                {
+                    priority = 1,
+                    queryKey = "status",
+                    queryValue = "active",
+                    responseTemplate = new
+                    {
+                        name = "High Priority",
+                    },
+                },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, saveResponse.StatusCode);
+
+        var matchedResponse = await _client.GetAsync("/mock/template-priority?status=active");
+        Assert.Equal(HttpStatusCode.OK, matchedResponse.StatusCode);
+        await using var matchedStream = await matchedResponse.Content.ReadAsStreamAsync();
+        using var matchedDocument = await JsonDocument.ParseAsync(matchedStream);
+        Assert.Equal("High Priority", matchedDocument.RootElement.GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task get_mock_dynamic_resource_should_match_when_query_has_multiple_values_for_same_key()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "/template-multi-value",
+        });
+
+        await using var createStream = await createResponse.Content.ReadAsStreamAsync();
+        using var createDocument = await JsonDocument.ParseAsync(createStream);
+        var resourceId = createDocument.RootElement.GetProperty("id").GetString();
+
+        var saveResponse = await _client.PutAsJsonAsync($"/admin/api/resources/{resourceId}/response", new
+        {
+            routePath = "/template-multi-value",
+            responseShape = "single",
+            responseTemplate = new
+            {
+                name = "Default",
+            },
+            cases = new[]
+            {
+                new
+                {
+                    priority = 1,
+                    queryKey = "status",
+                    queryValue = "active",
+                    responseTemplate = new
+                    {
+                        name = "Active",
+                    },
+                },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, saveResponse.StatusCode);
+
+        var matchedResponse = await _client.GetAsync("/mock/template-multi-value?status=draft&status=active");
+        Assert.Equal(HttpStatusCode.OK, matchedResponse.StatusCode);
+        await using var matchedStream = await matchedResponse.Content.ReadAsStreamAsync();
+        using var matchedDocument = await JsonDocument.ParseAsync(matchedStream);
+        Assert.Equal("Active", matchedDocument.RootElement.GetProperty("name").GetString());
+    }
 }

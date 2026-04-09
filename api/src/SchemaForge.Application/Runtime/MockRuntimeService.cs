@@ -30,7 +30,7 @@ public sealed class MockRuntimeService
             return new MockResponse(MockResponseStatus.NotFound, null);
         }
 
-        var queryValues = query.Query ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        var queryValues = query.Query ?? new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.Ordinal);
         var matchedCase = rule.ResponseCases
             .OrderBy(responseCase => responseCase.Priority)
             .FirstOrDefault(responseCase => responseCase.Matches(queryValues));

@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text.Json;
 
 namespace SchemaForge.Domain;
@@ -42,10 +43,10 @@ public sealed class ResponseCase
 
     public JsonElement ResponseTemplate { get; }
 
-    public bool Matches(IReadOnlyDictionary<string, string> query)
+    public bool Matches(IReadOnlyDictionary<string, IReadOnlyCollection<string>> query)
     {
-        return query.TryGetValue(QueryKey, out var value) &&
-               string.Equals(value, QueryValue, StringComparison.Ordinal);
+        return query.TryGetValue(QueryKey, out var values) &&
+               values.Any(value => string.Equals(value, QueryValue, StringComparison.Ordinal));
     }
 
     private static void ValidateTemplateShape(string responseShape, JsonElement template)

@@ -110,7 +110,46 @@ public sealed class MockRuntimeServiceTests
             new GetMockResponseQuery(
                 "GET",
                 "/profiles",
-                new Dictionary<string, string> { ["status"] = "active" }),
+                new Dictionary<string, IReadOnlyCollection<string>> { ["status"] = new[] { "active" } }),
+            CancellationToken.None);
+
+        Assert.Equal(MockResponseStatus.Ok, result.Status);
+        var body = Assert.IsType<System.Text.Json.JsonElement>(result.Body);
+        Assert.Equal("Active", body.GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task should_match_conditional_template_when_query_contains_multiple_values()
+    {
+        var defaultTemplate = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>("{\"name\":\"Default\"}");
+        var caseTemplate = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>("{\"name\":\"Active\"}");
+        var resource = new ResourceDefinition(
+            "/profiles",
+            new[] { new FieldDefinition("name") },
+            Array.Empty<RecordEntry>(),
+            new[]
+            {
+                new ResponseRule(
+                    "GET",
+                    "/profiles",
+                    ResponseShapes.Single,
+                    defaultTemplate,
+                    new[]
+                    {
+                        new ResponseCase(1, "status", "active", caseTemplate, ResponseShapes.Single),
+                    }),
+            });
+
+        var service = new MockRuntimeService(new StubMockWorldReader(resource));
+
+        var result = await service.GetResponseAsync(
+            new GetMockResponseQuery(
+                "GET",
+                "/profiles",
+                new Dictionary<string, IReadOnlyCollection<string>>
+                {
+                    ["status"] = new[] { "draft", "active" },
+                }),
             CancellationToken.None);
 
         Assert.Equal(MockResponseStatus.Ok, result.Status);

@@ -222,7 +222,9 @@ app.MapMethods("/mock/{**path}", new[] { "GET" }, async (
             $"/{path ?? string.Empty}",
             httpContext.Request.Query.ToDictionary(
                 pair => pair.Key,
-                pair => pair.Value.FirstOrDefault() ?? string.Empty,
+                pair => (IReadOnlyCollection<string>)pair.Value
+                    .Select(value => value ?? string.Empty)
+                    .ToArray(),
                 StringComparer.Ordinal)),
         cancellationToken);
 
