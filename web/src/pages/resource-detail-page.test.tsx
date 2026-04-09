@@ -511,6 +511,52 @@ describe("ResourceDetailPage", () => {
     expect(screen.getByText("Copied case query: user%20status=active%20user")).toBeInTheDocument()
   })
 
+  it("applies case preset conditions", () => {
+    const queryClient = new QueryClient()
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+    fireEvent.change(screen.getAllByPlaceholderText("query key")[0], {
+      target: { value: "" },
+    })
+    fireEvent.change(screen.getAllByPlaceholderText("query value")[0], {
+      target: { value: "" },
+    })
+
+    fireEvent.change(screen.getByLabelText("case preset"), {
+      target: { value: "status-active-role-admin" },
+    })
+
+    expect(screen.getByDisplayValue("status")).toBeInTheDocument()
+    expect(screen.getByDisplayValue("active")).toBeInTheDocument()
+    expect(screen.getByDisplayValue("role")).toBeInTheDocument()
+    expect(screen.getByDisplayValue("admin")).toBeInTheDocument()
+  })
+
+  it("formats case template json", () => {
+    const queryClient = new QueryClient()
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+    fireEvent.change(screen.getByLabelText(/case template/), {
+      target: { value: '{"name":"Tom","meta":{"x":1}}' },
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: /format case json/i }))
+
+    expect(screen.getByLabelText(/case template/)).toHaveValue('{\n  "name": "Tom",\n  "meta": {\n    "x": 1\n  }\n}')
+  })
+
   it("loads cases from matching route rule", async () => {
     const queryClient = new QueryClient()
     resourceDetailData.rules = [

@@ -63,6 +63,33 @@ type CasePreviewState = {
   error: string | null
 }
 
+type CaseConditionPreset = {
+  id: string
+  label: string
+  conditions: Array<{ queryKey: string; queryValue: string }>
+}
+
+const CASE_CONDITION_PRESETS: CaseConditionPreset[] = [
+  {
+    id: "status-active",
+    label: "status=active",
+    conditions: [{ queryKey: "status", queryValue: "active" }],
+  },
+  {
+    id: "status-active-role-admin",
+    label: "status=active & role=admin",
+    conditions: [
+      { queryKey: "status", queryValue: "active" },
+      { queryKey: "role", queryValue: "admin" },
+    ],
+  },
+  {
+    id: "locale-zh-tw",
+    label: "locale=zh-TW",
+    conditions: [{ queryKey: "locale", queryValue: "zh-TW" }],
+  },
+]
+
 function createEditableResponseCondition(queryKey = "", queryValue = ""): EditableResponseCondition {
   return {
     id: `condition-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -376,6 +403,7 @@ export function ResourceDetailPage() {
   const [responseError, setResponseError] = useState<string | null>(null)
   const [caseValidationErrors, setCaseValidationErrors] = useState<Record<string, string>>({})
   const [copiedCaseId, setCopiedCaseId] = useState<string | null>(null)
+  const [selectedCasePresetById, setSelectedCasePresetById] = useState<Record<string, string>>({})
   const [responseTemplateDirty, setResponseTemplateDirty] = useState(false)
   const [responseCases, setResponseCases] = useState<EditableResponseCase[]>([])
   const [savedResponseSnapshot, setSavedResponseSnapshot] = useState("")
@@ -858,6 +886,50 @@ export function ResourceDetailPage() {
     )
   }
 
+  function applyCasePreset(caseId: string, presetId: string) {
+    const preset = CASE_CONDITION_PRESETS.find((item) => item.id === presetId)
+    if (!preset) {
+      return
+    }
+
+    setCaseValidationErrors({})
+    setSelectedCasePresetById((prev) => ({ ...prev, [caseId]: presetId }))
+    setResponseCases((prev) =>
+      prev.map((responseCase) =>
+        responseCase.id === caseId
+          ? {
+              ...responseCase,
+              conditions: preset.conditions.map((condition) =>
+                createEditableResponseCondition(condition.queryKey, condition.queryValue),
+              ),
+            }
+          : responseCase,
+      ),
+    )
+  }
+
+  function formatCaseTemplateJson(caseId: string) {
+    setCaseValidationErrors({})
+    setResponseCases((prev) =>
+      prev.map((responseCase) => {
+        if (responseCase.id !== caseId) {
+          return responseCase
+        }
+
+        try {
+          const parsed = JSON.parse(responseCase.templateText) as unknown
+          return {
+            ...responseCase,
+            templateText: JSON.stringify(parsed, null, 2),
+          }
+        } catch {
+          setResponseError(`Case ${responseCase.priority} template is not valid JSON.`)
+          return responseCase
+        }
+      }),
+    )
+  }
+
   async function handleSaveResponse(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setResponseError(null)
@@ -1318,6 +1390,19 @@ export function ResourceDetailPage() {
                             <td className="px-3 py-2 text-muted-foreground">#{responseCase.priority}</td>
                             <td className="px-3 py-2">
                               <div className="space-y-2">
+                                <select
+                                  aria-label="case preset"
+                                  value={selectedCasePresetById[responseCase.id] ?? ""}
+                                  onChange={(event) => applyCasePreset(responseCase.id, event.target.value)}
+                                  className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                >
+                                  <option value="">Select preset</option>
+                                  {CASE_CONDITION_PRESETS.map((preset) => (
+                                    <option key={preset.id} value={preset.id}>
+                                      {preset.label}
+                                    </option>
+                                  ))}
+                                </select>
                                 {responseCase.conditions.map((condition) => (
                                   <div key={condition.id} className="flex gap-2">
                                     <input
@@ -1415,6 +1500,15 @@ export function ResourceDetailPage() {
                                   aria-label={`copy case query ${responseCase.id}`}
                                 >
                                   {copiedCaseId === responseCase.id ? "Copied" : "Copy Query"}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => formatCaseTemplateJson(responseCase.id)}
+                                  aria-label={`format case json ${responseCase.id}`}
+                                >
+                                  Format Case JSON
                                 </Button>
                                 <Button
                                   type="button"
