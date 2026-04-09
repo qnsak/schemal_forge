@@ -411,6 +411,7 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
                 name = "Tom",
             },
             cases = Array.Empty<object>(),
+            expectedVersion = 0,
         });
         Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
 
@@ -426,6 +427,7 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
                 },
             },
             cases = Array.Empty<object>(),
+            expectedVersion = 1,
         });
         Assert.Equal(HttpStatusCode.OK, secondResponse.StatusCode);
 
@@ -442,6 +444,7 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
         Assert.Equal("list", rules[0].GetProperty("responseShape").GetString());
         Assert.Equal(JsonValueKind.Array, rules[0].GetProperty("responseTemplate").ValueKind);
         Assert.Equal(0, rules[0].GetProperty("cases").GetArrayLength());
+        Assert.Equal(2, rules[0].GetProperty("version").GetInt32());
     }
 
     [Fact]
@@ -458,6 +461,7 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
                 name = "Tom",
             },
             cases = Array.Empty<object>(),
+            expectedVersion = 0,
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -476,6 +480,7 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
             {
                 name = "Default",
             },
+            expectedVersion = 0,
             cases = new[]
             {
                 new
@@ -506,6 +511,40 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
         Assert.Equal(1, cases[0].GetProperty("priority").GetInt32());
         Assert.Equal("status", cases[0].GetProperty("queryKey").GetString());
         Assert.Equal("active", cases[0].GetProperty("queryValue").GetString());
+        Assert.Equal(1, rules[0].GetProperty("version").GetInt32());
+    }
+
+    [Fact]
+    public async Task put_response_should_return_conflict_for_stale_expected_version()
+    {
+        var resourceId = await CreateResourceWithFieldAsync("/profiles", "name");
+
+        var firstResponse = await _client.PutAsJsonAsync($"/admin/api/resources/{resourceId}/response", new
+        {
+            routePath = "/profiles",
+            responseShape = "single",
+            responseTemplate = new
+            {
+                name = "Tom",
+            },
+            cases = Array.Empty<object>(),
+            expectedVersion = 0,
+        });
+        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+
+        var staleResponse = await _client.PutAsJsonAsync($"/admin/api/resources/{resourceId}/response", new
+        {
+            routePath = "/profiles",
+            responseShape = "single",
+            responseTemplate = new
+            {
+                name = "Jerry",
+            },
+            cases = Array.Empty<object>(),
+            expectedVersion = 0,
+        });
+
+        Assert.Equal(HttpStatusCode.Conflict, staleResponse.StatusCode);
     }
 
     private async Task<string> CreateResourceWithFieldAsync(string routePath, string fieldName)

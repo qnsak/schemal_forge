@@ -110,6 +110,32 @@ public sealed class ResourceAdminService
             throw new KeyNotFoundException($"Resource '{command.ResourceId}' was not found.");
         }
 
+        var existingRules = resource.Definition.ResponseRules.ToArray();
+        var existingIndex = Array.FindIndex(
+            existingRules,
+            existing =>
+                existing.HttpMethod == "GET" &&
+                existing.RoutePath == NormalizeRoutePath(command.RoutePath));
+
+        var nextVersion = 1;
+
+        if (existingIndex >= 0)
+        {
+            var existingRule = existingRules[existingIndex];
+            if (command.ExpectedVersion.HasValue && existingRule.Version != command.ExpectedVersion.Value)
+            {
+                throw new ResponseConflictException(
+                    $"Response version conflict. Expected {command.ExpectedVersion.Value}, actual {existingRule.Version}.");
+            }
+
+            nextVersion = existingRule.Version + 1;
+        }
+        else if (command.ExpectedVersion.HasValue && command.ExpectedVersion.Value != 0)
+        {
+            throw new ResponseConflictException(
+                $"Response version conflict. Expected {command.ExpectedVersion.Value}, actual 0.");
+        }
+
         var responseRule = new ResponseRule(
             "GET",
             command.RoutePath,
@@ -122,14 +148,8 @@ public sealed class ResourceAdminService
                     responseCase.QueryValue,
                     responseCase.ResponseTemplate,
                     command.ResponseShape))
-                .ToArray());
-
-        var existingRules = resource.Definition.ResponseRules.ToArray();
-        var existingIndex = Array.FindIndex(
-            existingRules,
-            existing =>
-                existing.HttpMethod == responseRule.HttpMethod &&
-                existing.RoutePath == responseRule.RoutePath);
+                .ToArray(),
+            nextVersion);
 
         if (existingIndex >= 0)
         {
@@ -183,7 +203,8 @@ public sealed class ResourceAdminService
                         responseCase.QueryKey,
                         responseCase.QueryValue,
                         responseCase.ResponseTemplate.Clone()))
-                    .ToArray()))
+                    .ToArray(),
+                rule.Version))
             .ToArray();
 
         return new ResourceDetailItem(
@@ -192,5 +213,11 @@ public sealed class ResourceAdminService
             fields,
             records,
             rules);
+    }
+
+    private static string NormalizeRoutePath(string routePath)
+    {
+        var trimmed = routePath.Trim();
+        return trimmed.StartsWith("/", StringComparison.Ordinal) ? trimmed : $"/{trimmed}";
     }
 }

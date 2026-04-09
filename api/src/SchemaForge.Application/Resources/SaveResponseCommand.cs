@@ -7,7 +7,8 @@ public sealed record SaveResponseCommand(
     string RoutePath,
     string ResponseShape,
     JsonElement ResponseTemplate,
-    IReadOnlyCollection<SaveResponseCaseCommand> Cases);
+    IReadOnlyCollection<SaveResponseCaseCommand> Cases,
+    int? ExpectedVersion);
 
 public sealed record SaveResponseCaseCommand(
     int Priority,

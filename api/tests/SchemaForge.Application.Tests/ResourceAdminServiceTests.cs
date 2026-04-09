@@ -240,6 +240,7 @@ public sealed class ResourceAdminServiceTests
         Assert.Equal("GET", rule.HttpMethod);
         Assert.Equal("/profiles", rule.RoutePath);
         Assert.Equal(ResponseShapes.Single, rule.ResponseShape);
+        Assert.Equal(1, rule.Version);
     }
 
     [Fact]
@@ -267,7 +268,8 @@ public sealed class ResourceAdminServiceTests
                 "/articles",
                 ResponseShapes.Single,
                 JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Tom\"}"),
-                Array.Empty<SaveResponseCaseCommand>()),
+                Array.Empty<SaveResponseCaseCommand>(),
+                null),
             CancellationToken.None);
 
         var updated = await service.SaveResponseAsync(
@@ -276,7 +278,8 @@ public sealed class ResourceAdminServiceTests
                 "/articles",
                 ResponseShapes.List,
                 JsonSerializer.Deserialize<JsonElement>("[{\"name\":\"Tom\"}]"),
-                Array.Empty<SaveResponseCaseCommand>()),
+                Array.Empty<SaveResponseCaseCommand>(),
+                1),
             CancellationToken.None);
 
         Assert.Equal(1, updated.RuleCount);
@@ -287,6 +290,7 @@ public sealed class ResourceAdminServiceTests
         Assert.Equal(ResponseShapes.List, rule.ResponseShape);
         Assert.True(rule.ResponseTemplate.HasValue);
         Assert.Equal(JsonValueKind.Array, rule.ResponseTemplate.Value.ValueKind);
+        Assert.Equal(2, rule.Version);
     }
 
     [Fact]
@@ -315,7 +319,8 @@ public sealed class ResourceAdminServiceTests
                         "status",
                         "draft",
                         JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Draft\"}")),
-                }),
+                },
+                null),
             CancellationToken.None);
 
         var detail = await service.GetByIdAsync(resource.Id, CancellationToken.None);
@@ -323,6 +328,37 @@ public sealed class ResourceAdminServiceTests
         var rule = Assert.Single(detail.Rules);
         Assert.Equal(2, rule.Cases.Count);
         Assert.Equal(5, rule.Cases.First().Priority);
+        Assert.Equal(1, rule.Version);
+    }
+
+    [Fact]
+    public async Task should_reject_save_response_when_expected_version_conflicts()
+    {
+        var repository = new InMemoryResourceDefinitionRepository();
+        var service = new ResourceAdminService(repository);
+
+        var resource = await service.CreateAsync(new CreateResourceCommand("/articles"), CancellationToken.None);
+
+        await service.SaveResponseAsync(
+            new SaveResponseCommand(
+                resource.Id,
+                "/articles",
+                ResponseShapes.Single,
+                JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Tom\"}"),
+                Array.Empty<SaveResponseCaseCommand>(),
+                null),
+            CancellationToken.None);
+
+        await Assert.ThrowsAsync<ResponseConflictException>(() =>
+            service.SaveResponseAsync(
+                new SaveResponseCommand(
+                    resource.Id,
+                    "/articles",
+                    ResponseShapes.Single,
+                    JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Jerry\"}"),
+                    Array.Empty<SaveResponseCaseCommand>(),
+                    5),
+                CancellationToken.None));
     }
 
     private sealed class InMemoryResourceDefinitionRepository : IResourceDefinitionRepository

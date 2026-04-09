@@ -186,7 +186,8 @@ app.MapPut("/admin/api/resources/{id}/response", async (
                         responseCase.QueryKey,
                         responseCase.QueryValue,
                         responseCase.ResponseTemplate))
-                    .ToArray()),
+                    .ToArray(),
+                request.ExpectedVersion),
             cancellationToken);
 
         return Results.Ok(resource);
@@ -202,6 +203,10 @@ app.MapPut("/admin/api/resources/{id}/response", async (
     catch (InvalidOperationException exception)
     {
         return Results.BadRequest(new { error = exception.Message });
+    }
+    catch (ResponseConflictException exception)
+    {
+        return Results.Conflict(new { error = exception.Message });
     }
 });
 
@@ -242,7 +247,8 @@ internal sealed record SaveResponseRequest(
     string RoutePath,
     string ResponseShape,
     JsonElement ResponseTemplate,
-    IReadOnlyCollection<SaveResponseCaseRequest> Cases);
+    IReadOnlyCollection<SaveResponseCaseRequest> Cases,
+    int? ExpectedVersion);
 internal sealed record SaveResponseCaseRequest(
     int Priority,
     string QueryKey,

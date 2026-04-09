@@ -9,7 +9,8 @@ public sealed class ResponseRule
         string routePath,
         string responseShape,
         JsonElement? responseTemplate = null,
-        IReadOnlyCollection<ResponseCase>? responseCases = null)
+        IReadOnlyCollection<ResponseCase>? responseCases = null,
+        int version = 1)
     {
         if (string.IsNullOrWhiteSpace(httpMethod))
         {
@@ -41,11 +42,17 @@ public sealed class ResponseRule
             throw new ArgumentException($"Response case priority '{duplicatePriority.Key}' is duplicated.", nameof(responseCases));
         }
 
+        if (version < 1)
+        {
+            throw new ArgumentException("Version must be 1 or greater.", nameof(version));
+        }
+
         HttpMethod = httpMethod.ToUpperInvariant();
         RoutePath = NormalizeRoutePath(routePath);
         ResponseShape = responseShape;
         ResponseTemplate = responseTemplate?.Clone();
         ResponseCases = cases.OrderBy(responseCase => responseCase.Priority).ToArray();
+        Version = version;
     }
 
     public string HttpMethod { get; }
@@ -57,6 +64,8 @@ public sealed class ResponseRule
     public JsonElement? ResponseTemplate { get; }
 
     public IReadOnlyCollection<ResponseCase> ResponseCases { get; }
+
+    public int Version { get; }
 
     private static string NormalizeRoutePath(string routePath)
     {

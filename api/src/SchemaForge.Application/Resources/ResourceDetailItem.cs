@@ -16,7 +16,8 @@ public sealed record ResourceDetailRuleItem(
     string RoutePath,
     string ResponseShape,
     JsonElement? ResponseTemplate,
-    IReadOnlyCollection<ResourceDetailRuleCaseItem> Cases);
+    IReadOnlyCollection<ResourceDetailRuleCaseItem> Cases,
+    int Version);
 
 public sealed record ResourceDetailRuleCaseItem(
     int Priority,
