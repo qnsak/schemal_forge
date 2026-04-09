@@ -28,6 +28,7 @@ const {
         responseShape: "single",
         responseTemplate: { user: { name: "Tom", no: 0 } },
         cases: [],
+        version: 1,
       },
     ],
   } as {
@@ -46,6 +47,7 @@ const {
         queryValue: string
         responseTemplate: unknown
       }>
+      version: number
     }>
   },
 }))
@@ -106,6 +108,7 @@ describe("ResourceDetailPage", () => {
         responseShape: "single",
         responseTemplate: { user: { name: "Tom", no: 0 } },
         cases: [],
+        version: 1,
       },
     ]
     previewMockResponse.mockResolvedValue({
@@ -257,6 +260,7 @@ describe("ResourceDetailPage", () => {
         responseShape: "list",
         responseTemplate: [{ name: "", no: 0 }],
         cases: [],
+        expectedVersion: 1,
       })
     })
   })
@@ -309,6 +313,7 @@ describe("ResourceDetailPage", () => {
         responseShape: "single",
         responseTemplate: { name: "Other" },
         cases: [],
+        version: 1,
       },
       {
         httpMethod: "GET",
@@ -323,6 +328,7 @@ describe("ResourceDetailPage", () => {
             responseTemplate: { name: "Active" },
           },
         ],
+        version: 3,
       },
     ]
 

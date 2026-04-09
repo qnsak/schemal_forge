@@ -16,6 +16,7 @@ export interface AdminResourceDetailRule {
   responseShape: ResponseShape
   responseTemplate?: unknown
   cases: AdminResourceDetailRuleCase[]
+  version: number
 }
 
 export interface AdminResourceDetailRuleCase {
@@ -189,6 +190,7 @@ export async function saveAdminResourceResponse(
       queryValue: string
       responseTemplate: unknown
     }[]
+    expectedVersion?: number
   },
 ): Promise<AdminResource> {
   const response = await fetch(`/admin/api/resources/${resourceId}/response`, {

@@ -688,6 +688,7 @@ export function ResourceDetailPage() {
         responseShape,
         responseTemplate: parsedTemplate,
         cases: parsedCases,
+        expectedVersion: savedResponseRule?.version ?? 0,
       })
       pushActivity("rule", `Saved response GET ${normalizedRoutePath} (${responseShape})`)
       const nextTemplateText = JSON.stringify(parsedTemplate, null, 2)
