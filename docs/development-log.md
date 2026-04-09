@@ -56,3 +56,37 @@
 
 ### Next Step
 - Add conditional response matching by query/header/path.
+
+### Slice
+- Name: Conditional Response Cases and UX hardening
+- Goal: Support conditional response cases with conflict-safe save, better edit UX, and clear preview diagnostics.
+
+### Changes
+- Backend:
+- Added response version conflict protection (`expectedVersion` + `409`).
+- Runtime query matching supports multi-value query parameters.
+- Added multi-condition case matching (AND) while keeping legacy `queryKey/queryValue` compatibility.
+- Added integration/application coverage for priority, multi-value query, and multi-condition matching.
+- Frontend:
+- Edit Response supports case reorder with auto-priority normalization.
+- Added row-level validation for case errors.
+- Reworked Conditional Cases into table mode with copy-query action.
+- Added case match preview and mismatch diagnostics.
+- Added case presets and per-case JSON formatting.
+- Added multi-condition case editing in Control Plane.
+- Docs/BDD:
+- Updated progress/log entries.
+- Added/updated manual BDD scenarios for conditional and multi-condition response behavior.
+
+### Verification
+- `web npm test`: pass
+- `web npm run build`: pass
+- `make api-test`: pass
+- Manual BDD scenarios: updated in `tests/bdd/edit-response.feature`
+
+### Risks / Notes
+- API currently keeps both `conditions[]` and legacy `queryKey/queryValue` for backward compatibility.
+- A later cleanup slice should deprecate legacy fields after UI/API clients are fully migrated.
+
+### Next Step
+- Add docs for API contract deprecation plan (`queryKey/queryValue` -> `conditions[]`).

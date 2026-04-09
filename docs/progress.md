@@ -136,6 +136,7 @@ Use together with:
 
 ### Rule API
 - [x] POST /admin/api/resources/{id}/rules
+- [x] PUT /admin/api/resources/{id}/response
 
 ### Persistence
 - [x] runtime uses persisted data
@@ -152,6 +153,11 @@ Use together with:
 - [x] post_records_should_persist_record
 - [x] post_rules_should_persist_rule
 - [x] get_mock_dynamic_resource_should_return_created_record_after_rule_is_added
+- [x] put_response_should_save_conditional_cases
+- [x] get_mock_dynamic_resource_should_return_conditional_template_for_query_match
+- [x] get_mock_dynamic_resource_should_use_lower_priority_case_when_multiple_cases_match
+- [x] get_mock_dynamic_resource_should_match_when_query_has_multiple_values_for_same_key
+- [x] get_mock_dynamic_resource_should_match_case_only_when_all_conditions_match
 
 ### Done Criteria
 - [x] resources can be created via API
@@ -178,6 +184,10 @@ Use together with:
 - [x] UI can create record
 - [x] UI can configure rule
 - [x] UI can preview mock result
+- [x] UI can edit response template with conflict-safe save
+- [x] UI can manage conditional response cases in table mode
+- [x] UI can configure multi-condition case matching (AND)
+- [x] UI preview shows case mismatch details
 
 ### Testing
 - [ ] minimal frontend testing strategy established
