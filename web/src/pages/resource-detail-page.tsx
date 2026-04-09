@@ -1316,7 +1316,7 @@ export function ResourceDetailPage() {
 
       <div className="rounded-[28px] border border-border bg-card/90 p-8 shadow-sm">
         <div className="flex items-center justify-between gap-3">
-          <h4 className="text-lg font-semibold text-foreground">Edit Field</h4>
+          <h4 className="text-lg font-semibold text-foreground">Manage Fields</h4>
           <Button type="button" variant="outline" size="sm" onClick={addEmptyFieldRow}>
             Add Row
           </Button>
