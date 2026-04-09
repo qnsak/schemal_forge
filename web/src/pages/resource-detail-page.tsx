@@ -47,6 +47,25 @@ type EditableResponseCase = {
   templateText: string
 }
 
+function serializeResponseEditorState(
+  routePath: string,
+  responseShape: ResponseShape,
+  templateText: string,
+  cases: EditableResponseCase[],
+) {
+  return JSON.stringify({
+    routePath,
+    responseShape,
+    templateText,
+    cases: cases.map((responseCase) => ({
+      priority: responseCase.priority,
+      queryKey: responseCase.queryKey,
+      queryValue: responseCase.queryValue,
+      templateText: responseCase.templateText,
+    })),
+  })
+}
+
 function formatLocalTime(iso: string) {
   return new Date(iso).toLocaleTimeString()
 }
@@ -211,6 +230,8 @@ export function ResourceDetailPage() {
   const [responseError, setResponseError] = useState<string | null>(null)
   const [responseTemplateDirty, setResponseTemplateDirty] = useState(false)
   const [responseCases, setResponseCases] = useState<EditableResponseCase[]>([])
+  const [savedResponseSnapshot, setSavedResponseSnapshot] = useState("")
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null)
   const [previewPath, setPreviewPath] = useState("")
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle")
@@ -245,6 +266,14 @@ export function ResourceDetailPage() {
       ? buildTemplateObjectFromConfiguredRows(editableConfiguredRows)
       : buildTemplateObjectFromFieldNames(existingFieldNames)
   const generatedTemplateSeed = JSON.stringify(generatedTemplateObject)
+  const currentResponseSnapshot = serializeResponseEditorState(
+    responseRoutePath,
+    responseShape,
+    responseTemplateText,
+    responseCases,
+  )
+  const hasUnsavedResponseChanges =
+    savedResponseSnapshot.length > 0 && currentResponseSnapshot !== savedResponseSnapshot
 
   useEffect(() => {
     if (!selectedResource) {
@@ -254,6 +283,7 @@ export function ResourceDetailPage() {
     setResponseRoutePath(selectedResource.routePath)
     setPreviewPath(selectedResource.routePath)
     setResponseTemplateDirty(false)
+    setLastSavedAt(null)
   }, [selectedResource?.id])
 
   useEffect(() => {
@@ -266,30 +296,61 @@ export function ResourceDetailPage() {
     }
 
     if (savedResponseRule?.responseTemplate !== undefined) {
-      setResponseTemplateText(JSON.stringify(savedResponseRule.responseTemplate, null, 2))
-      setResponseShape(savedResponseRule.responseShape)
-      setResponseCases(
+      const templateText = JSON.stringify(savedResponseRule.responseTemplate, null, 2)
+      const cases =
         (savedResponseRule.cases ?? []).map((responseCase, index) => ({
           id: `case-${responseCase.priority}-${index}`,
           priority: responseCase.priority,
           queryKey: responseCase.queryKey,
           queryValue: responseCase.queryValue,
           templateText: JSON.stringify(responseCase.responseTemplate, null, 2),
-        })),
+        }))
+
+      setResponseTemplateText(templateText)
+      setResponseShape(savedResponseRule.responseShape)
+      setResponseCases(cases)
+      setSavedResponseSnapshot(
+        serializeResponseEditorState(
+          savedResponseRule.routePath,
+          savedResponseRule.responseShape,
+          templateText,
+          cases,
+        ),
       )
       return
     }
 
     const defaultTemplate =
       responseShape === "list" ? [generatedTemplateObject] : generatedTemplateObject
-    setResponseTemplateText(JSON.stringify(defaultTemplate, null, 2))
+    const templateText = JSON.stringify(defaultTemplate, null, 2)
+    setResponseTemplateText(templateText)
     setResponseCases([])
+    setSavedResponseSnapshot(
+      serializeResponseEditorState(responseRoutePath, responseShape, templateText, []),
+    )
   }, [
     generatedTemplateSeed,
     responseShape,
     responseTemplateDirty,
     savedResponseRuleSeed,
   ])
+
+  useEffect(() => {
+    if (!hasUnsavedResponseChanges) {
+      return
+    }
+
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ""
+    }
+
+    window.addEventListener("beforeunload", handleBeforeUnload)
+
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload)
+    }
+  }, [hasUnsavedResponseChanges])
 
   function pushActivity(kind: ActivityItem["kind"], message: string) {
     const item: ActivityItem = {
@@ -490,7 +551,7 @@ export function ResourceDetailPage() {
   function resetTemplateFromFields() {
     const template = responseShape === "list" ? [generatedTemplateObject] : generatedTemplateObject
     setResponseTemplateText(JSON.stringify(template, null, 2))
-    setResponseTemplateDirty(false)
+    setResponseTemplateDirty(true)
     setResponseError(null)
   }
 
@@ -629,7 +690,17 @@ export function ResourceDetailPage() {
         cases: parsedCases,
       })
       pushActivity("rule", `Saved response GET ${normalizedRoutePath} (${responseShape})`)
-      setResponseTemplateText(JSON.stringify(parsedTemplate, null, 2))
+      const nextTemplateText = JSON.stringify(parsedTemplate, null, 2)
+      setResponseTemplateText(nextTemplateText)
+      setSavedResponseSnapshot(
+        serializeResponseEditorState(
+          normalizedRoutePath,
+          responseShape,
+          nextTemplateText,
+          responseCases,
+        ),
+      )
+      setLastSavedAt(new Date().toISOString())
       setResponseTemplateDirty(false)
     } catch (error) {
       if (error instanceof ApiError) {
@@ -956,6 +1027,10 @@ export function ResourceDetailPage() {
               className="min-h-44 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             />
             <InlineError message={responseError} />
+            <div className="text-sm text-muted-foreground">
+              {hasUnsavedResponseChanges ? "Unsaved changes" : "All changes saved"}
+              {lastSavedAt ? ` · Last saved at ${formatLocalTime(lastSavedAt)}` : ""}
+            </div>
             <div className="flex flex-wrap justify-end gap-2">
               <Button type="button" variant="outline" onClick={resetTemplateFromFields}>
                 Generate from Fields
