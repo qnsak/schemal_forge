@@ -114,7 +114,15 @@ public sealed class ResourceAdminService
             "GET",
             command.RoutePath,
             command.ResponseShape,
-            command.ResponseTemplate);
+            command.ResponseTemplate,
+            command.Cases
+                .Select(responseCase => new ResponseCase(
+                    responseCase.Priority,
+                    responseCase.QueryKey,
+                    responseCase.QueryValue,
+                    responseCase.ResponseTemplate,
+                    command.ResponseShape))
+                .ToArray());
 
         var existingRules = resource.Definition.ResponseRules.ToArray();
         var existingIndex = Array.FindIndex(
@@ -168,7 +176,14 @@ public sealed class ResourceAdminService
                 rule.HttpMethod,
                 rule.RoutePath,
                 rule.ResponseShape,
-                rule.ResponseTemplate?.Clone()))
+                rule.ResponseTemplate?.Clone(),
+                rule.ResponseCases
+                    .Select(responseCase => new ResourceDetailRuleCaseItem(
+                        responseCase.Priority,
+                        responseCase.QueryKey,
+                        responseCase.QueryValue,
+                        responseCase.ResponseTemplate.Clone()))
+                    .ToArray()))
             .ToArray();
 
         return new ResourceDetailItem(

@@ -34,4 +34,19 @@ public sealed class ResponseRuleTests
 
         Assert.Throws<ArgumentException>(action);
     }
+
+    [Fact]
+    public void should_reject_duplicate_case_priorities()
+    {
+        var template = JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Default\"}");
+        var cases = new[]
+        {
+            new ResponseCase(1, "status", "active", JsonSerializer.Deserialize<JsonElement>("{\"name\":\"A\"}"), ResponseShapes.Single),
+            new ResponseCase(1, "status", "draft", JsonSerializer.Deserialize<JsonElement>("{\"name\":\"D\"}"), ResponseShapes.Single),
+        };
+
+        var action = () => new ResponseRule("GET", "/article", ResponseShapes.Single, template, cases);
+
+        Assert.Throws<ArgumentException>(action);
+    }
 }

@@ -410,6 +410,7 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
             {
                 name = "Tom",
             },
+            cases = Array.Empty<object>(),
         });
         Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
 
@@ -424,6 +425,7 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
                     name = "Tom",
                 },
             },
+            cases = Array.Empty<object>(),
         });
         Assert.Equal(HttpStatusCode.OK, secondResponse.StatusCode);
 
@@ -439,6 +441,7 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
         Assert.Equal("/profiles", rules[0].GetProperty("routePath").GetString());
         Assert.Equal("list", rules[0].GetProperty("responseShape").GetString());
         Assert.Equal(JsonValueKind.Array, rules[0].GetProperty("responseTemplate").ValueKind);
+        Assert.Equal(0, rules[0].GetProperty("cases").GetArrayLength());
     }
 
     [Fact]
@@ -454,9 +457,55 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
             {
                 name = "Tom",
             },
+            cases = Array.Empty<object>(),
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task put_response_should_save_conditional_cases()
+    {
+        var resourceId = await CreateResourceWithFieldAsync("/profiles", "name");
+
+        var response = await _client.PutAsJsonAsync($"/admin/api/resources/{resourceId}/response", new
+        {
+            routePath = "/profiles",
+            responseShape = "single",
+            responseTemplate = new
+            {
+                name = "Default",
+            },
+            cases = new[]
+            {
+                new
+                {
+                    priority = 1,
+                    queryKey = "status",
+                    queryValue = "active",
+                    responseTemplate = new
+                    {
+                        name = "Active",
+                    },
+                },
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var detailResponse = await _client.GetAsync($"/admin/api/resources/{resourceId}");
+        Assert.Equal(HttpStatusCode.OK, detailResponse.StatusCode);
+
+        await using var stream = await detailResponse.Content.ReadAsStreamAsync();
+        using var document = await JsonDocument.ParseAsync(stream);
+
+        var rules = document.RootElement.GetProperty("rules");
+        Assert.Equal(1, rules.GetArrayLength());
+        var cases = rules[0].GetProperty("cases");
+        Assert.Equal(1, cases.GetArrayLength());
+        Assert.Equal(1, cases[0].GetProperty("priority").GetInt32());
+        Assert.Equal("status", cases[0].GetProperty("queryKey").GetString());
+        Assert.Equal("active", cases[0].GetProperty("queryValue").GetString());
     }
 
     private async Task<string> CreateResourceWithFieldAsync(string routePath, string fieldName)

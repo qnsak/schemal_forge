@@ -8,7 +8,8 @@ public sealed class ResponseRule
         string httpMethod,
         string routePath,
         string responseShape,
-        JsonElement? responseTemplate = null)
+        JsonElement? responseTemplate = null,
+        IReadOnlyCollection<ResponseCase>? responseCases = null)
     {
         if (string.IsNullOrWhiteSpace(httpMethod))
         {
@@ -30,10 +31,21 @@ public sealed class ResponseRule
             ValidateTemplateShape(responseShape, responseTemplate.Value);
         }
 
+        var cases = responseCases ?? Array.Empty<ResponseCase>();
+        var duplicatePriority = cases
+            .GroupBy(responseCase => responseCase.Priority)
+            .FirstOrDefault(group => group.Count() > 1);
+
+        if (duplicatePriority is not null)
+        {
+            throw new ArgumentException($"Response case priority '{duplicatePriority.Key}' is duplicated.", nameof(responseCases));
+        }
+
         HttpMethod = httpMethod.ToUpperInvariant();
         RoutePath = NormalizeRoutePath(routePath);
         ResponseShape = responseShape;
         ResponseTemplate = responseTemplate?.Clone();
+        ResponseCases = cases.OrderBy(responseCase => responseCase.Priority).ToArray();
     }
 
     public string HttpMethod { get; }
@@ -43,6 +55,8 @@ public sealed class ResponseRule
     public string ResponseShape { get; }
 
     public JsonElement? ResponseTemplate { get; }
+
+    public IReadOnlyCollection<ResponseCase> ResponseCases { get; }
 
     private static string NormalizeRoutePath(string routePath)
     {

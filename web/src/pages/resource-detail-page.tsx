@@ -39,6 +39,14 @@ type EditableConfiguredFieldRow = ConfiguredFieldRow & {
   id: string
 }
 
+type EditableResponseCase = {
+  id: string
+  priority: number
+  queryKey: string
+  queryValue: string
+  templateText: string
+}
+
 function formatLocalTime(iso: string) {
   return new Date(iso).toLocaleTimeString()
 }
@@ -202,6 +210,7 @@ export function ResourceDetailPage() {
   const [responseTemplateText, setResponseTemplateText] = useState("")
   const [responseError, setResponseError] = useState<string | null>(null)
   const [responseTemplateDirty, setResponseTemplateDirty] = useState(false)
+  const [responseCases, setResponseCases] = useState<EditableResponseCase[]>([])
   const [previewPath, setPreviewPath] = useState("")
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle")
@@ -217,8 +226,11 @@ export function ResourceDetailPage() {
   const configuredFieldRows = isRecordLike(firstRecord) ? buildConfiguredFieldRows(firstRecord) : []
   const existingObjectFieldNames = isRecordLike(firstRecord) ? collectObjectFieldNames(firstRecord) : []
   const existingFieldNames = (resourceDetailQuery.data?.fields ?? []).map((field) => field.name)
+  const normalizedResponseRoutePath = selectedResource?.routePath
   const savedResponseRule = (resourceDetailQuery.data?.rules ?? []).find(
-    (rule) => rule.httpMethod === "GET",
+    (rule) =>
+      rule.httpMethod === "GET" &&
+      rule.routePath === normalizedResponseRoutePath,
   )
   const parentFieldOptions = Array.from(
     new Set([
@@ -227,10 +239,12 @@ export function ResourceDetailPage() {
     ]),
   )
   const configuredRowsSeed = JSON.stringify(configuredFieldRows)
+  const savedResponseRuleSeed = JSON.stringify(savedResponseRule ?? null)
   const generatedTemplateObject =
     editableConfiguredRows.length > 0
       ? buildTemplateObjectFromConfiguredRows(editableConfiguredRows)
       : buildTemplateObjectFromFieldNames(existingFieldNames)
+  const generatedTemplateSeed = JSON.stringify(generatedTemplateObject)
 
   useEffect(() => {
     if (!selectedResource) {
@@ -254,22 +268,27 @@ export function ResourceDetailPage() {
     if (savedResponseRule?.responseTemplate !== undefined) {
       setResponseTemplateText(JSON.stringify(savedResponseRule.responseTemplate, null, 2))
       setResponseShape(savedResponseRule.responseShape)
-      if (savedResponseRule.routePath) {
-        setResponseRoutePath(savedResponseRule.routePath)
-      }
+      setResponseCases(
+        (savedResponseRule.cases ?? []).map((responseCase, index) => ({
+          id: `case-${responseCase.priority}-${index}`,
+          priority: responseCase.priority,
+          queryKey: responseCase.queryKey,
+          queryValue: responseCase.queryValue,
+          templateText: JSON.stringify(responseCase.responseTemplate, null, 2),
+        })),
+      )
       return
     }
 
     const defaultTemplate =
       responseShape === "list" ? [generatedTemplateObject] : generatedTemplateObject
     setResponseTemplateText(JSON.stringify(defaultTemplate, null, 2))
+    setResponseCases([])
   }, [
-    generatedTemplateObject,
+    generatedTemplateSeed,
     responseShape,
     responseTemplateDirty,
-    savedResponseRule?.responseShape,
-    savedResponseRule?.responseTemplate,
-    savedResponseRule?.routePath,
+    savedResponseRuleSeed,
   ])
 
   function pushActivity(kind: ActivityItem["kind"], message: string) {
@@ -486,6 +505,40 @@ export function ResourceDetailPage() {
     }
   }
 
+  function addResponseCase() {
+    setResponseCases((prev) => [
+      ...prev,
+      {
+        id: `response-case-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        priority: prev.length === 0 ? 1 : Math.max(...prev.map((responseCase) => responseCase.priority)) + 1,
+        queryKey: "",
+        queryValue: "",
+        templateText: responseTemplateText || "{}",
+      },
+    ])
+  }
+
+  function removeResponseCase(id: string) {
+    setResponseCases((prev) => prev.filter((responseCase) => responseCase.id !== id))
+  }
+
+  function updateResponseCase<K extends keyof Omit<EditableResponseCase, "id">>(
+    id: string,
+    key: K,
+    value: EditableResponseCase[K],
+  ) {
+    setResponseCases((prev) =>
+      prev.map((responseCase) =>
+        responseCase.id === id
+          ? {
+              ...responseCase,
+              [key]: value,
+            }
+          : responseCase,
+      ),
+    )
+  }
+
   async function handleSaveResponse(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setResponseError(null)
@@ -495,12 +548,7 @@ export function ResourceDetailPage() {
       return
     }
 
-    const normalizedRoutePath = responseRoutePath.trim()
-
-    if (!normalizedRoutePath) {
-      setResponseError("Response route path is required.")
-      return
-    }
+    const normalizedRoutePath = selectedResource.routePath
 
     let parsedTemplate: unknown
 
@@ -521,12 +569,64 @@ export function ResourceDetailPage() {
       return
     }
 
+    const parsedCases: {
+      priority: number
+      queryKey: string
+      queryValue: string
+      responseTemplate: unknown
+    }[] = []
+
+    const seenPriority = new Set<number>()
+
+    for (const responseCase of responseCases) {
+      const queryKey = responseCase.queryKey.trim()
+      const queryValue = responseCase.queryValue.trim()
+
+      if (!queryKey || !queryValue) {
+        setResponseError("Each response case must include query key and query value.")
+        return
+      }
+
+      if (seenPriority.has(responseCase.priority)) {
+        setResponseError("Response case priority must be unique.")
+        return
+      }
+      seenPriority.add(responseCase.priority)
+
+      let parsedCaseTemplate: unknown
+
+      try {
+        parsedCaseTemplate = JSON.parse(responseCase.templateText) as unknown
+      } catch {
+        setResponseError(`Case ${responseCase.priority} template is not valid JSON.`)
+        return
+      }
+
+      if (responseShape === "single" && !isRecordLike(parsedCaseTemplate)) {
+        setResponseError(`Case ${responseCase.priority} must use object JSON for single shape.`)
+        return
+      }
+
+      if (responseShape === "list" && !Array.isArray(parsedCaseTemplate)) {
+        setResponseError(`Case ${responseCase.priority} must use array JSON for list shape.`)
+        return
+      }
+
+      parsedCases.push({
+        priority: responseCase.priority,
+        queryKey,
+        queryValue,
+        responseTemplate: parsedCaseTemplate,
+      })
+    }
+
     try {
       await saveResponseMutation.mutateAsync({
         resourceId: selectedResource.id,
         routePath: normalizedRoutePath,
         responseShape,
         responseTemplate: parsedTemplate,
+        cases: parsedCases,
       })
       pushActivity("rule", `Saved response GET ${normalizedRoutePath} (${responseShape})`)
       setResponseTemplateText(JSON.stringify(parsedTemplate, null, 2))
@@ -747,7 +847,7 @@ export function ResourceDetailPage() {
               id="response-route-path"
               type="text"
               value={responseRoutePath}
-              onChange={(event) => setResponseRoutePath(event.target.value)}
+              readOnly
               placeholder="/articles"
               className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             />
@@ -769,6 +869,79 @@ export function ResourceDetailPage() {
             <div className="rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground">
               <span className="font-medium">Current fields: </span>
               {existingFieldNames.length > 0 ? existingFieldNames.join(", ") : "-"}
+            </div>
+            <div className="rounded-md border border-border bg-background p-3">
+              <div className="mb-3 flex items-center justify-between">
+                <p className="text-sm font-medium text-foreground">Conditional Cases (Query Match)</p>
+                <Button type="button" variant="outline" size="sm" onClick={addResponseCase}>
+                  Add Case
+                </Button>
+              </div>
+              {responseCases.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No conditional cases. Default template will be used.</p>
+              ) : (
+                <div className="space-y-3">
+                  {responseCases.map((responseCase) => (
+                    <div key={responseCase.id} className="rounded-md border border-border p-3">
+                      <div className="grid gap-2 md:grid-cols-4">
+                        <input
+                          type="number"
+                          min={0}
+                          value={responseCase.priority}
+                          aria-label={`case priority ${responseCase.id}`}
+                          onChange={(event) =>
+                            updateResponseCase(
+                              responseCase.id,
+                              "priority",
+                              Number.parseInt(event.target.value || "0", 10),
+                            )
+                          }
+                          placeholder="priority"
+                          className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                        />
+                        <input
+                          type="text"
+                          value={responseCase.queryKey}
+                          aria-label={`case query key ${responseCase.id}`}
+                          onChange={(event) =>
+                            updateResponseCase(responseCase.id, "queryKey", event.target.value)
+                          }
+                          placeholder="query key"
+                          className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                        />
+                        <input
+                          type="text"
+                          value={responseCase.queryValue}
+                          aria-label={`case query value ${responseCase.id}`}
+                          onChange={(event) =>
+                            updateResponseCase(responseCase.id, "queryValue", event.target.value)
+                          }
+                          placeholder="query value"
+                          className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                        />
+                        <div className="flex justify-end">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => removeResponseCase(responseCase.id)}
+                          >
+                            Remove
+                          </Button>
+                        </div>
+                      </div>
+                      <textarea
+                        value={responseCase.templateText}
+                        aria-label={`case template ${responseCase.id}`}
+                        onChange={(event) =>
+                          updateResponseCase(responseCase.id, "templateText", event.target.value)
+                        }
+                        className="mt-2 min-h-28 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
             <label htmlFor="response-template" className="block text-sm font-medium text-foreground">
               Response Template JSON

@@ -266,7 +266,8 @@ public sealed class ResourceAdminServiceTests
                 resource.Id,
                 "/articles",
                 ResponseShapes.Single,
-                JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Tom\"}")),
+                JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Tom\"}"),
+                Array.Empty<SaveResponseCaseCommand>()),
             CancellationToken.None);
 
         var updated = await service.SaveResponseAsync(
@@ -274,7 +275,8 @@ public sealed class ResourceAdminServiceTests
                 resource.Id,
                 "/articles",
                 ResponseShapes.List,
-                JsonSerializer.Deserialize<JsonElement>("[{\"name\":\"Tom\"}]")),
+                JsonSerializer.Deserialize<JsonElement>("[{\"name\":\"Tom\"}]"),
+                Array.Empty<SaveResponseCaseCommand>()),
             CancellationToken.None);
 
         Assert.Equal(1, updated.RuleCount);
@@ -285,6 +287,42 @@ public sealed class ResourceAdminServiceTests
         Assert.Equal(ResponseShapes.List, rule.ResponseShape);
         Assert.True(rule.ResponseTemplate.HasValue);
         Assert.Equal(JsonValueKind.Array, rule.ResponseTemplate.Value.ValueKind);
+    }
+
+    [Fact]
+    public async Task should_save_response_cases_ordered_by_priority()
+    {
+        var repository = new InMemoryResourceDefinitionRepository();
+        var service = new ResourceAdminService(repository);
+
+        var resource = await service.CreateAsync(new CreateResourceCommand("/profiles"), CancellationToken.None);
+
+        await service.SaveResponseAsync(
+            new SaveResponseCommand(
+                resource.Id,
+                "/profiles",
+                ResponseShapes.Single,
+                JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Default\"}"),
+                new[]
+                {
+                    new SaveResponseCaseCommand(
+                        10,
+                        "status",
+                        "active",
+                        JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Active\"}")),
+                    new SaveResponseCaseCommand(
+                        5,
+                        "status",
+                        "draft",
+                        JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Draft\"}")),
+                }),
+            CancellationToken.None);
+
+        var detail = await service.GetByIdAsync(resource.Id, CancellationToken.None);
+        Assert.NotNull(detail);
+        var rule = Assert.Single(detail.Rules);
+        Assert.Equal(2, rule.Cases.Count);
+        Assert.Equal(5, rule.Cases.First().Priority);
     }
 
     private sealed class InMemoryResourceDefinitionRepository : IResourceDefinitionRepository

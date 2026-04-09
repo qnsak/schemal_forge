@@ -191,4 +191,53 @@ public sealed class MockRuntimeEndpointTests : IClassFixture<WebApplicationFacto
         Assert.Equal("Tom", document.RootElement[0].GetProperty("name").GetString());
         Assert.Equal(0, document.RootElement[0].GetProperty("no").GetInt32());
     }
+
+    [Fact]
+    public async Task get_mock_dynamic_resource_should_return_conditional_template_for_query_match()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "/template-conditional",
+        });
+
+        await using var createStream = await createResponse.Content.ReadAsStreamAsync();
+        using var createDocument = await JsonDocument.ParseAsync(createStream);
+        var resourceId = createDocument.RootElement.GetProperty("id").GetString();
+
+        var saveResponse = await _client.PutAsJsonAsync($"/admin/api/resources/{resourceId}/response", new
+        {
+            routePath = "/template-conditional",
+            responseShape = "single",
+            responseTemplate = new
+            {
+                name = "Default",
+            },
+            cases = new[]
+            {
+                new
+                {
+                    priority = 1,
+                    queryKey = "status",
+                    queryValue = "active",
+                    responseTemplate = new
+                    {
+                        name = "Active",
+                    },
+                },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, saveResponse.StatusCode);
+
+        var matchedResponse = await _client.GetAsync("/mock/template-conditional?status=active");
+        Assert.Equal(HttpStatusCode.OK, matchedResponse.StatusCode);
+        await using var matchedStream = await matchedResponse.Content.ReadAsStreamAsync();
+        using var matchedDocument = await JsonDocument.ParseAsync(matchedStream);
+        Assert.Equal("Active", matchedDocument.RootElement.GetProperty("name").GetString());
+
+        var fallbackResponse = await _client.GetAsync("/mock/template-conditional?status=draft");
+        Assert.Equal(HttpStatusCode.OK, fallbackResponse.StatusCode);
+        await using var fallbackStream = await fallbackResponse.Content.ReadAsStreamAsync();
+        using var fallbackDocument = await JsonDocument.ParseAsync(fallbackStream);
+        Assert.Equal("Default", fallbackDocument.RootElement.GetProperty("name").GetString());
+    }
 }

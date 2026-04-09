@@ -10,11 +10,44 @@ const {
   addTableRecordMutateAsync,
   saveResponseMutateAsync,
   previewMockResponse,
+  resourceDetailData,
 } = vi.hoisted(() => ({
   addFieldMutateAsync: vi.fn(),
   addTableRecordMutateAsync: vi.fn(),
   saveResponseMutateAsync: vi.fn(),
   previewMockResponse: vi.fn(),
+  resourceDetailData: {
+    id: "resource-hello",
+    routePath: "/hello",
+    fields: [{ name: "user" }],
+    records: [{ user: { name: "Tom", no: "001" } }],
+    rules: [
+      {
+        httpMethod: "GET",
+        routePath: "/hello",
+        responseShape: "single",
+        responseTemplate: { user: { name: "Tom", no: 0 } },
+        cases: [],
+      },
+    ],
+  } as {
+    id: string
+    routePath: string
+    fields: Array<{ name: string }>
+    records: Array<Record<string, unknown>>
+    rules: Array<{
+      httpMethod: string
+      routePath: string
+      responseShape: "single" | "list"
+      responseTemplate: unknown
+      cases: Array<{
+        priority: number
+        queryKey: string
+        queryValue: string
+        responseTemplate: unknown
+      }>
+    }>
+  },
 }))
 
 vi.mock("@tanstack/react-router", () => ({
@@ -39,20 +72,7 @@ vi.mock("@/hooks/use-admin-resources", () => ({
   useAdminResourceDetailQuery: () => ({
     isLoading: false,
     isError: false,
-    data: {
-      id: "resource-hello",
-      routePath: "/hello",
-      fields: [{ name: "user" }],
-      records: [{ user: { name: "Tom", no: "001" } }],
-      rules: [
-        {
-          httpMethod: "GET",
-          routePath: "/hello",
-          responseShape: "single",
-          responseTemplate: { user: { name: "Tom", no: 0 } },
-        },
-      ],
-    },
+    data: resourceDetailData,
   }),
   useAddFieldMutation: () => ({
     mutateAsync: addFieldMutateAsync,
@@ -79,6 +99,15 @@ vi.mock("@/lib/api/admin-resources", async (importOriginal) => {
 describe("ResourceDetailPage", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    resourceDetailData.rules = [
+      {
+        httpMethod: "GET",
+        routePath: "/hello",
+        responseShape: "single",
+        responseTemplate: { user: { name: "Tom", no: 0 } },
+        cases: [],
+      },
+    ]
     previewMockResponse.mockResolvedValue({
       status: 200,
       body: { message: "ok" },
@@ -227,7 +256,83 @@ describe("ResourceDetailPage", () => {
         routePath: "/hello",
         responseShape: "list",
         responseTemplate: [{ name: "", no: 0 }],
+        cases: [],
       })
     })
+  })
+
+  it("saves conditional response cases", async () => {
+    const queryClient = new QueryClient()
+    saveResponseMutateAsync.mockResolvedValue({})
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+    fireEvent.change(screen.getByPlaceholderText("query key"), {
+      target: { value: "status" },
+    })
+    fireEvent.change(screen.getByPlaceholderText("query value"), {
+      target: { value: "active" },
+    })
+    fireEvent.change(screen.getByLabelText(/case template/), {
+      target: { value: '{"user":{"name":"Active","no":1}}' },
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "Save Response" }))
+
+    await waitFor(() => {
+      expect(saveResponseMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cases: [
+            expect.objectContaining({
+              priority: 1,
+              queryKey: "status",
+              queryValue: "active",
+              responseTemplate: { user: { name: "Active", no: 1 } },
+            }),
+          ],
+        }),
+      )
+    })
+  })
+
+  it("loads cases from matching route rule", async () => {
+    const queryClient = new QueryClient()
+    resourceDetailData.rules = [
+      {
+        httpMethod: "GET",
+        routePath: "/other",
+        responseShape: "single",
+        responseTemplate: { name: "Other" },
+        cases: [],
+      },
+      {
+        httpMethod: "GET",
+        routePath: "/hello",
+        responseShape: "single",
+        responseTemplate: { name: "Hello" },
+        cases: [
+          {
+            priority: 1,
+            queryKey: "status",
+            queryValue: "active",
+            responseTemplate: { name: "Active" },
+          },
+        ],
+      },
+    ]
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    expect(screen.getByDisplayValue("status")).toBeInTheDocument()
+    expect(screen.getByDisplayValue("active")).toBeInTheDocument()
   })
 })

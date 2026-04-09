@@ -15,6 +15,14 @@ export interface AdminResourceDetailRule {
   routePath: string
   responseShape: ResponseShape
   responseTemplate?: unknown
+  cases: AdminResourceDetailRuleCase[]
+}
+
+export interface AdminResourceDetailRuleCase {
+  priority: number
+  queryKey: string
+  queryValue: string
+  responseTemplate: unknown
 }
 
 export interface AdminResourceDetail {
@@ -175,6 +183,12 @@ export async function saveAdminResourceResponse(
     routePath: string
     responseShape: ResponseShape
     responseTemplate: unknown
+    cases: {
+      priority: number
+      queryKey: string
+      queryValue: string
+      responseTemplate: unknown
+    }[]
   },
 ): Promise<AdminResource> {
   const response = await fetch(`/admin/api/resources/${resourceId}/response`, {

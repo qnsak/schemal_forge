@@ -175,7 +175,18 @@ app.MapPut("/admin/api/resources/{id}/response", async (
     try
     {
         var resource = await resourceAdminService.SaveResponseAsync(
-            new SaveResponseCommand(id, request.RoutePath, request.ResponseShape, request.ResponseTemplate),
+            new SaveResponseCommand(
+                id,
+                request.RoutePath,
+                request.ResponseShape,
+                request.ResponseTemplate,
+                (request.Cases ?? Array.Empty<SaveResponseCaseRequest>())
+                    .Select(responseCase => new SaveResponseCaseCommand(
+                        responseCase.Priority,
+                        responseCase.QueryKey,
+                        responseCase.QueryValue,
+                        responseCase.ResponseTemplate))
+                    .ToArray()),
             cancellationToken);
 
         return Results.Ok(resource);
@@ -201,7 +212,13 @@ app.MapMethods("/mock/{**path}", new[] { "GET" }, async (
     CancellationToken cancellationToken) =>
 {
     var result = await mockRuntimeService.GetResponseAsync(
-        new GetMockResponseQuery(httpContext.Request.Method, $"/{path ?? string.Empty}"),
+        new GetMockResponseQuery(
+            httpContext.Request.Method,
+            $"/{path ?? string.Empty}",
+            httpContext.Request.Query.ToDictionary(
+                pair => pair.Key,
+                pair => pair.Value.FirstOrDefault() ?? string.Empty,
+                StringComparer.Ordinal)),
         cancellationToken);
 
     return result.Status switch
@@ -221,4 +238,13 @@ internal sealed record AddRecordRequest(Dictionary<string, object?> Values);
 internal sealed record AddTableRecordRequest(IReadOnlyCollection<AddTableRecordRowRequest> Rows);
 internal sealed record AddTableRecordRowRequest(string Name, string? ParentName, string DefaultValue);
 internal sealed record AddRuleRequest(string HttpMethod, string RoutePath, string ResponseShape);
-internal sealed record SaveResponseRequest(string RoutePath, string ResponseShape, JsonElement ResponseTemplate);
+internal sealed record SaveResponseRequest(
+    string RoutePath,
+    string ResponseShape,
+    JsonElement ResponseTemplate,
+    IReadOnlyCollection<SaveResponseCaseRequest> Cases);
+internal sealed record SaveResponseCaseRequest(
+    int Priority,
+    string QueryKey,
+    string QueryValue,
+    JsonElement ResponseTemplate);

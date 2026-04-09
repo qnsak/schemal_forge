@@ -85,16 +85,24 @@ export function useSaveResponseMutation() {
       routePath,
       responseShape,
       responseTemplate,
+      cases,
     }: {
       resourceId: string
       routePath: string
       responseShape: ResponseShape
       responseTemplate: unknown
+      cases: {
+        priority: number
+        queryKey: string
+        queryValue: string
+        responseTemplate: unknown
+      }[]
     }) =>
       saveAdminResourceResponse(resourceId, {
         routePath,
         responseShape,
         responseTemplate,
+        cases,
       }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: adminResourcesQueryKey })

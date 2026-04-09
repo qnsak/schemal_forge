@@ -30,6 +30,16 @@ public sealed class MockRuntimeService
             return new MockResponse(MockResponseStatus.NotFound, null);
         }
 
+        var queryValues = query.Query ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        var matchedCase = rule.ResponseCases
+            .OrderBy(responseCase => responseCase.Priority)
+            .FirstOrDefault(responseCase => responseCase.Matches(queryValues));
+
+        if (matchedCase is not null)
+        {
+            return new MockResponse(MockResponseStatus.Ok, matchedCase.ResponseTemplate.Clone());
+        }
+
         if (rule.ResponseTemplate.HasValue)
         {
             return new MockResponse(MockResponseStatus.Ok, rule.ResponseTemplate.Value.Clone());

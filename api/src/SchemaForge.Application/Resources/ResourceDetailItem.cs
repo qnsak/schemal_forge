@@ -15,4 +15,11 @@ public sealed record ResourceDetailRuleItem(
     string HttpMethod,
     string RoutePath,
     string ResponseShape,
-    JsonElement? ResponseTemplate);
+    JsonElement? ResponseTemplate,
+    IReadOnlyCollection<ResourceDetailRuleCaseItem> Cases);
+
+public sealed record ResourceDetailRuleCaseItem(
+    int Priority,
+    string QueryKey,
+    string QueryValue,
+    JsonElement ResponseTemplate);
