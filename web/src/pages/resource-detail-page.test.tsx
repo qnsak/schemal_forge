@@ -354,6 +354,67 @@ describe("ResourceDetailPage", () => {
     })
   })
 
+  it("shows matched case and matched template in case preview", () => {
+    const queryClient = new QueryClient()
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+    fireEvent.change(screen.getByPlaceholderText("query key"), {
+      target: { value: "status" },
+    })
+    fireEvent.change(screen.getByPlaceholderText("query value"), {
+      target: { value: "active" },
+    })
+    fireEvent.change(screen.getByLabelText(/case template/), {
+      target: { value: '{"name":"Active"}' },
+    })
+    fireEvent.change(screen.getByLabelText("case preview query"), {
+      target: { value: "status=active" },
+    })
+
+    expect(screen.getByText("Matched case #1 (status=active)")).toBeInTheDocument()
+    const matchedPreviewPre = screen.getAllByText((content, element) => {
+      return element?.tagName.toLowerCase() === "pre" && content.includes('"name": "Active"')
+    })[0]
+    expect(matchedPreviewPre).toBeInTheDocument()
+  })
+
+  it("falls back to default template when no case matches in case preview", () => {
+    const queryClient = new QueryClient()
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+    fireEvent.change(screen.getByPlaceholderText("query key"), {
+      target: { value: "status" },
+    })
+    fireEvent.change(screen.getByPlaceholderText("query value"), {
+      target: { value: "active" },
+    })
+    fireEvent.change(screen.getByLabelText("case preview query"), {
+      target: { value: "status=inactive" },
+    })
+
+    expect(screen.getByText("Matched case: default response")).toBeInTheDocument()
+    const defaultPreviewPre = screen.getAllByText((content, element) => {
+      return (
+        element?.tagName.toLowerCase() === "pre" &&
+        content.includes('"name": "Tom"') &&
+        content.includes('"no": 0')
+      )
+    })[0]
+    expect(defaultPreviewPre).toBeInTheDocument()
+  })
+
   it("loads cases from matching route rule", async () => {
     const queryClient = new QueryClient()
     resourceDetailData.rules = [

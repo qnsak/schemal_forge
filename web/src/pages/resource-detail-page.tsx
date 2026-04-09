@@ -47,11 +47,109 @@ type EditableResponseCase = {
   templateText: string
 }
 
+type CasePreviewState = {
+  matchedCase:
+    | {
+        priority: number
+        queryKey: string
+        queryValue: string
+      }
+    | null
+  effectiveTemplateText: string | null
+  error: string | null
+}
+
 function reindexResponseCases(cases: EditableResponseCase[]): EditableResponseCase[] {
   return cases.map((responseCase, index) => ({
     ...responseCase,
     priority: index + 1,
   }))
+}
+
+function parseTemplateByShape(
+  shape: ResponseShape,
+  templateText: string,
+): { ok: true; value: unknown } | { ok: false; error: string } {
+  let parsed: unknown
+
+  try {
+    parsed = JSON.parse(templateText) as unknown
+  } catch {
+    return { ok: false, error: "Template JSON is invalid." }
+  }
+
+  if (shape === "single" && !isRecordLike(parsed)) {
+    return { ok: false, error: "Single shape requires object JSON." }
+  }
+
+  if (shape === "list" && !Array.isArray(parsed)) {
+    return { ok: false, error: "List shape requires array JSON." }
+  }
+
+  return { ok: true, value: parsed }
+}
+
+function buildCasePreviewState(
+  queryInput: string,
+  shape: ResponseShape,
+  defaultTemplateText: string,
+  responseCases: EditableResponseCase[],
+): CasePreviewState {
+  const paramsText = queryInput.trim().startsWith("?")
+    ? queryInput.trim().slice(1)
+    : queryInput.trim()
+  const queryParams = new URLSearchParams(paramsText)
+  const normalizedCases = reindexResponseCases(responseCases)
+
+  const matchedCase = normalizedCases.find((responseCase) => {
+    const key = responseCase.queryKey.trim()
+    const value = responseCase.queryValue.trim()
+    if (!key || !value) {
+      return false
+    }
+
+    return queryParams.getAll(key).includes(value)
+  })
+
+  if (matchedCase) {
+    const matchedTemplate = parseTemplateByShape(shape, matchedCase.templateText)
+    if (!matchedTemplate.ok) {
+      return {
+        matchedCase: {
+          priority: matchedCase.priority,
+          queryKey: matchedCase.queryKey.trim(),
+          queryValue: matchedCase.queryValue.trim(),
+        },
+        effectiveTemplateText: null,
+        error: `Case ${matchedCase.priority}: ${matchedTemplate.error}`,
+      }
+    }
+
+    return {
+      matchedCase: {
+        priority: matchedCase.priority,
+        queryKey: matchedCase.queryKey.trim(),
+        queryValue: matchedCase.queryValue.trim(),
+      },
+      effectiveTemplateText: JSON.stringify(matchedTemplate.value, null, 2),
+      error: null,
+    }
+  }
+
+  const defaultTemplate = parseTemplateByShape(shape, defaultTemplateText)
+  if (!defaultTemplate.ok) {
+    return {
+      matchedCase: null,
+      effectiveTemplateText: null,
+      error: `Default template: ${defaultTemplate.error}`,
+    }
+  }
+
+  return {
+    matchedCase: null,
+    effectiveTemplateText: JSON.stringify(defaultTemplate.value, null, 2),
+    error: null,
+  }
 }
 
 function serializeResponseEditorState(
@@ -244,6 +342,7 @@ export function ResourceDetailPage() {
   const [responseRoutePath, setResponseRoutePath] = useState("")
   const [responseShape, setResponseShape] = useState<ResponseShape>("single")
   const [responseTemplateText, setResponseTemplateText] = useState("")
+  const [casePreviewQuery, setCasePreviewQuery] = useState("")
   const [responseError, setResponseError] = useState<string | null>(null)
   const [responseTemplateDirty, setResponseTemplateDirty] = useState(false)
   const [responseCases, setResponseCases] = useState<EditableResponseCase[]>([])
@@ -296,6 +395,12 @@ export function ResourceDetailPage() {
   )
   const hasUnsavedResponseChanges =
     savedResponseSnapshot.length > 0 && currentResponseSnapshot !== savedResponseSnapshot
+  const casePreviewState = buildCasePreviewState(
+    casePreviewQuery,
+    responseShape,
+    responseTemplateText,
+    responseCases,
+  )
 
   useEffect(() => {
     if (!selectedResource) {
@@ -1092,6 +1197,35 @@ export function ResourceDetailPage() {
               }}
               className="min-h-44 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             />
+            <div className="rounded-md border border-border bg-background p-3">
+              <p className="text-sm font-medium text-foreground">Case Match Preview</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Input query string to verify which case would match. Example: status=active
+              </p>
+              <input
+                type="text"
+                value={casePreviewQuery}
+                onChange={(event) => setCasePreviewQuery(event.target.value)}
+                aria-label="case preview query"
+                placeholder="status=active"
+                className="mt-2 h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              />
+              <p className="mt-2 text-sm text-foreground">
+                {casePreviewState.matchedCase
+                  ? `Matched case #${casePreviewState.matchedCase.priority} (${casePreviewState.matchedCase.queryKey}=${casePreviewState.matchedCase.queryValue})`
+                  : "Matched case: default response"}
+              </p>
+              {casePreviewState.error ? (
+                <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                  {casePreviewState.error}
+                </p>
+              ) : null}
+              {casePreviewState.effectiveTemplateText ? (
+                <pre className="mt-2 overflow-x-auto rounded-md bg-secondary/60 p-3 text-xs text-foreground">
+                  {casePreviewState.effectiveTemplateText}
+                </pre>
+              ) : null}
+            </div>
             <InlineError message={responseError} />
             <div className="text-sm text-muted-foreground">
               {hasUnsavedResponseChanges ? "Unsaved changes" : "All changes saved"}
