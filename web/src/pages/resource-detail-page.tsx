@@ -66,6 +66,16 @@ function serializeResponseEditorState(
   })
 }
 
+function parseConflictActualVersion(message: string): number | null {
+  const matched = message.match(/actual\s+(\d+)/i)
+  if (!matched) {
+    return null
+  }
+
+  const parsed = Number.parseInt(matched[1] ?? "", 10)
+  return Number.isNaN(parsed) ? null : parsed
+}
+
 function formatLocalTime(iso: string) {
   return new Date(iso).toLocaleTimeString()
 }
@@ -232,6 +242,7 @@ export function ResourceDetailPage() {
   const [responseCases, setResponseCases] = useState<EditableResponseCase[]>([])
   const [savedResponseSnapshot, setSavedResponseSnapshot] = useState("")
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null)
+  const [conflictActualVersion, setConflictActualVersion] = useState<number | null>(null)
   const [previewPath, setPreviewPath] = useState("")
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle")
@@ -248,6 +259,10 @@ export function ResourceDetailPage() {
   const existingObjectFieldNames = isRecordLike(firstRecord) ? collectObjectFieldNames(firstRecord) : []
   const existingFieldNames = (resourceDetailQuery.data?.fields ?? []).map((field) => field.name)
   const normalizedResponseRoutePath = selectedResource?.routePath
+  const currentResponseVersion =
+    (resourceDetailQuery.data?.rules ?? []).find(
+      (rule) => rule.httpMethod === "GET" && rule.routePath === normalizedResponseRoutePath,
+    )?.version ?? 0
   const savedResponseRule = (resourceDetailQuery.data?.rules ?? []).find(
     (rule) =>
       rule.httpMethod === "GET" &&
@@ -553,10 +568,12 @@ export function ResourceDetailPage() {
     setResponseTemplateText(JSON.stringify(template, null, 2))
     setResponseTemplateDirty(true)
     setResponseError(null)
+    setConflictActualVersion(null)
   }
 
   function formatTemplateJson() {
     setResponseError(null)
+    setConflictActualVersion(null)
 
     try {
       const parsed = JSON.parse(responseTemplateText) as unknown
@@ -603,6 +620,7 @@ export function ResourceDetailPage() {
   async function handleSaveResponse(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setResponseError(null)
+    setConflictActualVersion(null)
 
     if (!selectedResource) {
       setResponseError("Resource not found.")
@@ -705,12 +723,24 @@ export function ResourceDetailPage() {
       setResponseTemplateDirty(false)
     } catch (error) {
       if (error instanceof ApiError) {
+        if (error.status === 409) {
+          setConflictActualVersion(parseConflictActualVersion(error.message))
+          setResponseError("Response has been updated elsewhere. Reload latest and retry.")
+          return
+        }
+
         setResponseError(error.message)
         return
       }
 
       setResponseError("Could not save response. Please retry.")
     }
+  }
+
+  async function handleReloadLatestResponse() {
+    setResponseError(null)
+    setConflictActualVersion(null)
+    await resourceDetailQuery.refetch()
   }
 
   async function handlePreview(event: FormEvent<HTMLFormElement>) {
@@ -1031,8 +1061,15 @@ export function ResourceDetailPage() {
             <div className="text-sm text-muted-foreground">
               {hasUnsavedResponseChanges ? "Unsaved changes" : "All changes saved"}
               {lastSavedAt ? ` · Last saved at ${formatLocalTime(lastSavedAt)}` : ""}
+              {` · Version ${currentResponseVersion}`}
+              {conflictActualVersion !== null ? ` · Latest version ${conflictActualVersion}` : ""}
             </div>
             <div className="flex flex-wrap justify-end gap-2">
+              {conflictActualVersion !== null ? (
+                <Button type="button" variant="outline" onClick={() => void handleReloadLatestResponse()}>
+                  Reload Latest
+                </Button>
+              ) : null}
               <Button type="button" variant="outline" onClick={resetTemplateFromFields}>
                 Generate from Fields
               </Button>
