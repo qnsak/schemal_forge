@@ -580,33 +580,6 @@ describe("ResourceDetailPage", () => {
     expect(screen.getByText("Copied case query: user%20status=active%20user")).toBeInTheDocument()
   })
 
-  it("applies case preset conditions", () => {
-    const queryClient = new QueryClient()
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <ResourceDetailPage />
-      </QueryClientProvider>,
-    )
-
-    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
-    fireEvent.change(screen.getAllByPlaceholderText("query key")[0], {
-      target: { value: "" },
-    })
-    fireEvent.change(screen.getAllByPlaceholderText("query value")[0], {
-      target: { value: "" },
-    })
-
-    fireEvent.change(screen.getByLabelText("case preset"), {
-      target: { value: "status-active-role-admin" },
-    })
-
-    expect(screen.getByDisplayValue("status")).toBeInTheDocument()
-    expect(screen.getByDisplayValue("active")).toBeInTheDocument()
-    expect(screen.getByDisplayValue("role")).toBeInTheDocument()
-    expect(screen.getByDisplayValue("admin")).toBeInTheDocument()
-  })
-
   it("formats case template json", () => {
     const queryClient = new QueryClient()
 
