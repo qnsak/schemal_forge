@@ -185,7 +185,12 @@ app.MapPut("/admin/api/resources/{id}/response", async (
                         responseCase.Priority,
                         responseCase.QueryKey,
                         responseCase.QueryValue,
-                        responseCase.ResponseTemplate))
+                        responseCase.ResponseTemplate,
+                        responseCase.Conditions?
+                            .Select(condition => new SaveResponseCaseConditionCommand(
+                                condition.QueryKey,
+                                condition.QueryValue))
+                            .ToArray()))
                     .ToArray(),
                 request.ExpectedVersion),
             cancellationToken);
@@ -255,4 +260,9 @@ internal sealed record SaveResponseCaseRequest(
     int Priority,
     string QueryKey,
     string QueryValue,
-    JsonElement ResponseTemplate);
+    JsonElement ResponseTemplate,
+    IReadOnlyCollection<SaveResponseCaseConditionRequest>? Conditions = null);
+
+internal sealed record SaveResponseCaseConditionRequest(
+    string QueryKey,
+    string QueryValue);

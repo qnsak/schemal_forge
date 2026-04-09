@@ -336,4 +336,66 @@ public sealed class MockRuntimeEndpointTests : IClassFixture<WebApplicationFacto
         using var matchedDocument = await JsonDocument.ParseAsync(matchedStream);
         Assert.Equal("Active", matchedDocument.RootElement.GetProperty("name").GetString());
     }
+
+    [Fact]
+    public async Task get_mock_dynamic_resource_should_match_case_only_when_all_conditions_match()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "/template-and-conditions",
+        });
+
+        await using var createStream = await createResponse.Content.ReadAsStreamAsync();
+        using var createDocument = await JsonDocument.ParseAsync(createStream);
+        var resourceId = createDocument.RootElement.GetProperty("id").GetString();
+
+        var saveResponse = await _client.PutAsJsonAsync($"/admin/api/resources/{resourceId}/response", new
+        {
+            routePath = "/template-and-conditions",
+            responseShape = "single",
+            responseTemplate = new
+            {
+                name = "Default",
+            },
+            cases = new[]
+            {
+                new
+                {
+                    priority = 1,
+                    queryKey = "status",
+                    queryValue = "active",
+                    conditions = new[]
+                    {
+                        new
+                        {
+                            queryKey = "status",
+                            queryValue = "active",
+                        },
+                        new
+                        {
+                            queryKey = "role",
+                            queryValue = "admin",
+                        },
+                    },
+                    responseTemplate = new
+                    {
+                        name = "Matched",
+                    },
+                },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, saveResponse.StatusCode);
+
+        var matchedResponse = await _client.GetAsync("/mock/template-and-conditions?status=active&role=admin");
+        Assert.Equal(HttpStatusCode.OK, matchedResponse.StatusCode);
+        await using var matchedStream = await matchedResponse.Content.ReadAsStreamAsync();
+        using var matchedDocument = await JsonDocument.ParseAsync(matchedStream);
+        Assert.Equal("Matched", matchedDocument.RootElement.GetProperty("name").GetString());
+
+        var fallbackResponse = await _client.GetAsync("/mock/template-and-conditions?status=active");
+        Assert.Equal(HttpStatusCode.OK, fallbackResponse.StatusCode);
+        await using var fallbackStream = await fallbackResponse.Content.ReadAsStreamAsync();
+        using var fallbackDocument = await JsonDocument.ParseAsync(fallbackStream);
+        Assert.Equal("Default", fallbackDocument.RootElement.GetProperty("name").GetString());
+    }
 }

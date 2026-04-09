@@ -336,18 +336,20 @@ describe("ResourceDetailPage", () => {
       expect(saveResponseMutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({
           cases: [
-            {
+            expect.objectContaining({
               priority: 1,
               queryKey: "status",
               queryValue: "inactive",
               responseTemplate: { name: "Inactive" },
-            },
-            {
+              conditions: [{ queryKey: "status", queryValue: "inactive" }],
+            }),
+            expect.objectContaining({
               priority: 2,
               queryKey: "status",
               queryValue: "active",
               responseTemplate: { name: "Active" },
-            },
+              conditions: [{ queryKey: "status", queryValue: "active" }],
+            }),
           ],
         }),
       )
@@ -382,6 +384,39 @@ describe("ResourceDetailPage", () => {
       return element?.tagName.toLowerCase() === "pre" && content.includes('"name": "Active"')
     })[0]
     expect(matchedPreviewPre).toBeInTheDocument()
+  })
+
+  it("matches case preview only when all conditions are satisfied", () => {
+    const queryClient = new QueryClient()
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+    fireEvent.click(screen.getByRole("button", { name: "Add Condition" }))
+
+    const queryKeyInputs = screen.getAllByPlaceholderText("query key")
+    const queryValueInputs = screen.getAllByPlaceholderText("query value")
+    fireEvent.change(queryKeyInputs[0], { target: { value: "status" } })
+    fireEvent.change(queryValueInputs[0], { target: { value: "active" } })
+    fireEvent.change(queryKeyInputs[1], { target: { value: "role" } })
+    fireEvent.change(queryValueInputs[1], { target: { value: "admin" } })
+    fireEvent.change(screen.getByLabelText(/case template/), {
+      target: { value: '{"name":"Matched"}' },
+    })
+
+    fireEvent.change(screen.getByLabelText("case preview query"), {
+      target: { value: "status=active" },
+    })
+    expect(screen.getByText("Matched case: default response")).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText("case preview query"), {
+      target: { value: "status=active&role=admin" },
+    })
+    expect(screen.getByText("Matched case #1 (status=active & role=admin)")).toBeInTheDocument()
   })
 
   it("falls back to default template when no case matches in case preview", () => {
@@ -446,7 +481,7 @@ describe("ResourceDetailPage", () => {
       await screen.findByText("Duplicate conditional cases are not allowed."),
     ).toBeInTheDocument()
     expect(
-      screen.getByText("Duplicate condition. Another case already uses this query key/value."),
+      screen.getByText("Duplicate condition set. Another case already uses the same conditions."),
     ).toBeInTheDocument()
     expect(saveResponseMutateAsync).not.toHaveBeenCalled()
   })

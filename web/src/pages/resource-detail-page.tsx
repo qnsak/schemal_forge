@@ -39,11 +39,16 @@ type EditableConfiguredFieldRow = ConfiguredFieldRow & {
   id: string
 }
 
+type EditableResponseCondition = {
+  id: string
+  queryKey: string
+  queryValue: string
+}
+
 type EditableResponseCase = {
   id: string
   priority: number
-  queryKey: string
-  queryValue: string
+  conditions: EditableResponseCondition[]
   templateText: string
 }
 
@@ -51,12 +56,19 @@ type CasePreviewState = {
   matchedCase:
     | {
         priority: number
-        queryKey: string
-        queryValue: string
+        conditionText: string
       }
     | null
   effectiveTemplateText: string | null
   error: string | null
+}
+
+function createEditableResponseCondition(queryKey = "", queryValue = ""): EditableResponseCondition {
+  return {
+    id: `condition-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    queryKey,
+    queryValue,
+  }
 }
 
 function reindexResponseCases(cases: EditableResponseCase[]): EditableResponseCase[] {
@@ -102,13 +114,20 @@ function buildCasePreviewState(
   const normalizedCases = reindexResponseCases(responseCases)
 
   const matchedCase = normalizedCases.find((responseCase) => {
-    const key = responseCase.queryKey.trim()
-    const value = responseCase.queryValue.trim()
-    if (!key || !value) {
+    if (responseCase.conditions.length === 0) {
       return false
     }
 
-    return queryParams.getAll(key).includes(value)
+    return responseCase.conditions.every((condition) => {
+      const key = condition.queryKey.trim()
+      const value = condition.queryValue.trim()
+
+      if (!key || !value) {
+        return false
+      }
+
+      return queryParams.getAll(key).includes(value)
+    })
   })
 
   if (matchedCase) {
@@ -117,8 +136,9 @@ function buildCasePreviewState(
       return {
         matchedCase: {
           priority: matchedCase.priority,
-          queryKey: matchedCase.queryKey.trim(),
-          queryValue: matchedCase.queryValue.trim(),
+          conditionText: matchedCase.conditions
+            .map((condition) => `${condition.queryKey.trim()}=${condition.queryValue.trim()}`)
+            .join(" & "),
         },
         effectiveTemplateText: null,
         error: `Case ${matchedCase.priority}: ${matchedTemplate.error}`,
@@ -128,8 +148,9 @@ function buildCasePreviewState(
     return {
       matchedCase: {
         priority: matchedCase.priority,
-        queryKey: matchedCase.queryKey.trim(),
-        queryValue: matchedCase.queryValue.trim(),
+        conditionText: matchedCase.conditions
+          .map((condition) => `${condition.queryKey.trim()}=${condition.queryValue.trim()}`)
+          .join(" & "),
       },
       effectiveTemplateText: JSON.stringify(matchedTemplate.value, null, 2),
       error: null,
@@ -153,9 +174,10 @@ function buildCasePreviewState(
 }
 
 function buildCaseQueryExample(responseCase: EditableResponseCase): string {
-  const key = encodeURIComponent(responseCase.queryKey.trim())
-  const value = encodeURIComponent(responseCase.queryValue.trim())
-  return `${key}=${value}`
+  return responseCase.conditions
+    .filter((condition) => condition.queryKey.trim() && condition.queryValue.trim())
+    .map((condition) => `${encodeURIComponent(condition.queryKey.trim())}=${encodeURIComponent(condition.queryValue.trim())}`)
+    .join("&")
 }
 
 function serializeResponseEditorState(
@@ -170,8 +192,10 @@ function serializeResponseEditorState(
     templateText,
     cases: cases.map((responseCase) => ({
       priority: responseCase.priority,
-      queryKey: responseCase.queryKey,
-      queryValue: responseCase.queryValue,
+      conditions: responseCase.conditions.map((condition) => ({
+        queryKey: condition.queryKey,
+        queryValue: condition.queryValue,
+      })),
       templateText: responseCase.templateText,
     })),
   })
@@ -436,8 +460,12 @@ export function ResourceDetailPage() {
         (savedResponseRule.cases ?? []).map((responseCase, index) => ({
           id: `case-${responseCase.priority}-${index}`,
           priority: responseCase.priority,
-          queryKey: responseCase.queryKey,
-          queryValue: responseCase.queryValue,
+          conditions:
+            responseCase.conditions && responseCase.conditions.length > 0
+              ? responseCase.conditions.map((condition) =>
+                  createEditableResponseCondition(condition.queryKey, condition.queryValue),
+                )
+              : [createEditableResponseCondition(responseCase.queryKey, responseCase.queryValue)],
           templateText: JSON.stringify(responseCase.responseTemplate, null, 2),
         }))
 
@@ -713,8 +741,7 @@ export function ResourceDetailPage() {
         {
           id: `response-case-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           priority: prev.length + 1,
-          queryKey: "",
-          queryValue: "",
+          conditions: [createEditableResponseCondition()],
           templateText: responseTemplateText || "{}",
         },
       ]),
@@ -768,6 +795,69 @@ export function ResourceDetailPage() {
     )
   }
 
+  function addResponseCondition(caseId: string) {
+    setCaseValidationErrors({})
+    setResponseCases((prev) =>
+      prev.map((responseCase) =>
+        responseCase.id === caseId
+          ? {
+              ...responseCase,
+              conditions: [...responseCase.conditions, createEditableResponseCondition()],
+            }
+          : responseCase,
+      ),
+    )
+  }
+
+  function removeResponseCondition(caseId: string, conditionId: string) {
+    setCaseValidationErrors({})
+    setResponseCases((prev) =>
+      prev.map((responseCase) => {
+        if (responseCase.id !== caseId) {
+          return responseCase
+        }
+
+        if (responseCase.conditions.length === 1) {
+          return {
+            ...responseCase,
+            conditions: [createEditableResponseCondition()],
+          }
+        }
+
+        return {
+          ...responseCase,
+          conditions: responseCase.conditions.filter((condition) => condition.id !== conditionId),
+        }
+      }),
+    )
+  }
+
+  function updateResponseCondition(
+    caseId: string,
+    conditionId: string,
+    key: keyof Omit<EditableResponseCondition, "id">,
+    value: string,
+  ) {
+    setCaseValidationErrors({})
+    setResponseCases((prev) =>
+      prev.map((responseCase) =>
+        responseCase.id === caseId
+          ? {
+              ...responseCase,
+              conditions: responseCase.conditions.map((condition) =>
+                condition.id === conditionId
+                  ? {
+                      ...condition,
+                      [key]: value,
+                    }
+                  : condition,
+              ),
+            }
+          : responseCase,
+      ),
+    )
+  }
+
   async function handleSaveResponse(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setResponseError(null)
@@ -804,32 +894,57 @@ export function ResourceDetailPage() {
       priority: number
       queryKey: string
       queryValue: string
+      conditions: {
+        queryKey: string
+        queryValue: string
+      }[]
       responseTemplate: unknown
     }[] = []
     const nextCaseValidationErrors: Record<string, string> = {}
 
     const normalizedResponseCases = reindexResponseCases(responseCases)
-    const seenConditions = new Set<string>()
+    const seenCaseConditionSets = new Set<string>()
 
     for (const responseCase of normalizedResponseCases) {
-      const queryKey = responseCase.queryKey.trim()
-      const queryValue = responseCase.queryValue.trim()
-
-      if (!queryKey || !queryValue) {
-        nextCaseValidationErrors[responseCase.id] = "Both query key and query value are required."
+      const normalizedConditions = responseCase.conditions
+        .map((condition) => ({
+          queryKey: condition.queryKey.trim(),
+          queryValue: condition.queryValue.trim(),
+        }))
+      if (normalizedConditions.length === 0) {
+        nextCaseValidationErrors[responseCase.id] = "At least one condition is required."
         setCaseValidationErrors(nextCaseValidationErrors)
-        setResponseError("Each response case must include query key and query value.")
+        setResponseError("Each response case must include at least one condition.")
         return
       }
 
-      const conditionKey = `${queryKey}\u0000${queryValue}`
-      if (seenConditions.has(conditionKey)) {
-        nextCaseValidationErrors[responseCase.id] = "Duplicate condition. Another case already uses this query key/value."
+      if (normalizedConditions.some((condition) => !condition.queryKey || !condition.queryValue)) {
+        nextCaseValidationErrors[responseCase.id] = "Each condition requires both query key and query value."
+        setCaseValidationErrors(nextCaseValidationErrors)
+        setResponseError("Each condition requires both query key and query value.")
+        return
+      }
+
+      const conditionPairSet = new Set<string>()
+      for (const condition of normalizedConditions) {
+        const pairKey = `${condition.queryKey}\u0000${condition.queryValue}`
+        if (conditionPairSet.has(pairKey)) {
+          nextCaseValidationErrors[responseCase.id] = "Duplicate conditions inside the same case are not allowed."
+          setCaseValidationErrors(nextCaseValidationErrors)
+          setResponseError("Duplicate conditions inside a case are not allowed.")
+          return
+        }
+        conditionPairSet.add(pairKey)
+      }
+
+      const caseConditionSetKey = [...conditionPairSet].sort().join("\u0001")
+      if (seenCaseConditionSets.has(caseConditionSetKey)) {
+        nextCaseValidationErrors[responseCase.id] = "Duplicate condition set. Another case already uses the same conditions."
         setCaseValidationErrors(nextCaseValidationErrors)
         setResponseError("Duplicate conditional cases are not allowed.")
         return
       }
-      seenConditions.add(conditionKey)
+      seenCaseConditionSets.add(caseConditionSetKey)
 
       let parsedCaseTemplate: unknown
 
@@ -858,8 +973,9 @@ export function ResourceDetailPage() {
 
       parsedCases.push({
         priority: responseCase.priority,
-        queryKey,
-        queryValue,
+        queryKey: normalizedConditions[0]?.queryKey ?? "",
+        queryValue: normalizedConditions[0]?.queryValue ?? "",
+        conditions: normalizedConditions,
         responseTemplate: parsedCaseTemplate,
       })
     }
@@ -1177,8 +1293,7 @@ export function ResourceDetailPage() {
                     <thead className="bg-muted/40 text-left">
                       <tr>
                         <th className="px-3 py-2 font-medium text-foreground">Priority</th>
-                        <th className="px-3 py-2 font-medium text-foreground">Query Key</th>
-                        <th className="px-3 py-2 font-medium text-foreground">Query Value</th>
+                        <th className="px-3 py-2 font-medium text-foreground">Conditions (AND)</th>
                         <th className="px-3 py-2 font-medium text-foreground">Status</th>
                         <th className="px-3 py-2 font-medium text-foreground">Actions</th>
                       </tr>
@@ -1202,28 +1317,59 @@ export function ResourceDetailPage() {
                           >
                             <td className="px-3 py-2 text-muted-foreground">#{responseCase.priority}</td>
                             <td className="px-3 py-2">
-                              <input
-                                type="text"
-                                value={responseCase.queryKey}
-                                aria-label={`case query key ${responseCase.id}`}
-                                onChange={(event) =>
-                                  updateResponseCase(responseCase.id, "queryKey", event.target.value)
-                                }
-                                placeholder="query key"
-                                className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                              />
-                            </td>
-                            <td className="px-3 py-2">
-                              <input
-                                type="text"
-                                value={responseCase.queryValue}
-                                aria-label={`case query value ${responseCase.id}`}
-                                onChange={(event) =>
-                                  updateResponseCase(responseCase.id, "queryValue", event.target.value)
-                                }
-                                placeholder="query value"
-                                className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                              />
+                              <div className="space-y-2">
+                                {responseCase.conditions.map((condition) => (
+                                  <div key={condition.id} className="flex gap-2">
+                                    <input
+                                      type="text"
+                                      value={condition.queryKey}
+                                      aria-label={`case query key ${responseCase.id} ${condition.id}`}
+                                      onChange={(event) =>
+                                        updateResponseCondition(
+                                          responseCase.id,
+                                          condition.id,
+                                          "queryKey",
+                                          event.target.value,
+                                        )
+                                      }
+                                      placeholder="query key"
+                                      className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={condition.queryValue}
+                                      aria-label={`case query value ${responseCase.id} ${condition.id}`}
+                                      onChange={(event) =>
+                                        updateResponseCondition(
+                                          responseCase.id,
+                                          condition.id,
+                                          "queryValue",
+                                          event.target.value,
+                                        )
+                                      }
+                                      placeholder="query value"
+                                      className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                    />
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => removeResponseCondition(responseCase.id, condition.id)}
+                                      aria-label={`remove case condition ${responseCase.id} ${condition.id}`}
+                                    >
+                                      Remove
+                                    </Button>
+                                  </div>
+                                ))}
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => addResponseCondition(responseCase.id)}
+                                >
+                                  Add Condition
+                                </Button>
+                              </div>
                             </td>
                             <td className="px-3 py-2">
                               <span
@@ -1331,7 +1477,7 @@ export function ResourceDetailPage() {
               />
               <p className="mt-2 text-sm text-foreground">
                 {casePreviewState.matchedCase
-                  ? `Matched case #${casePreviewState.matchedCase.priority} (${casePreviewState.matchedCase.queryKey}=${casePreviewState.matchedCase.queryValue})`
+                  ? `Matched case #${casePreviewState.matchedCase.priority} (${casePreviewState.matchedCase.conditionText})`
                   : "Matched case: default response"}
               </p>
               {casePreviewState.error ? (

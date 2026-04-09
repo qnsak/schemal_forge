@@ -14,4 +14,9 @@ public sealed record SaveResponseCaseCommand(
     int Priority,
     string QueryKey,
     string QueryValue,
-    JsonElement ResponseTemplate);
+    JsonElement ResponseTemplate,
+    IReadOnlyCollection<SaveResponseCaseConditionCommand>? Conditions = null);
+
+public sealed record SaveResponseCaseConditionCommand(
+    string QueryKey,
+    string QueryValue);

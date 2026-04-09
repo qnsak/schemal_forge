@@ -511,6 +511,9 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
         Assert.Equal(1, cases[0].GetProperty("priority").GetInt32());
         Assert.Equal("status", cases[0].GetProperty("queryKey").GetString());
         Assert.Equal("active", cases[0].GetProperty("queryValue").GetString());
+        Assert.Equal(1, cases[0].GetProperty("conditions").GetArrayLength());
+        Assert.Equal("status", cases[0].GetProperty("conditions")[0].GetProperty("queryKey").GetString());
+        Assert.Equal("active", cases[0].GetProperty("conditions")[0].GetProperty("queryValue").GetString());
         Assert.Equal(1, rules[0].GetProperty("version").GetInt32());
     }
 

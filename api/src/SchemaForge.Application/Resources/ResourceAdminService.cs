@@ -144,8 +144,7 @@ public sealed class ResourceAdminService
             command.Cases
                 .Select(responseCase => new ResponseCase(
                     responseCase.Priority,
-                    responseCase.QueryKey,
-                    responseCase.QueryValue,
+                    MapResponseCaseConditions(responseCase),
                     responseCase.ResponseTemplate,
                     command.ResponseShape))
                 .ToArray(),
@@ -202,7 +201,12 @@ public sealed class ResourceAdminService
                         responseCase.Priority,
                         responseCase.QueryKey,
                         responseCase.QueryValue,
-                        responseCase.ResponseTemplate.Clone()))
+                        responseCase.ResponseTemplate.Clone(),
+                        responseCase.Conditions
+                            .Select(condition => new ResourceDetailRuleCaseConditionItem(
+                                condition.QueryKey,
+                                condition.QueryValue))
+                            .ToArray()))
                     .ToArray(),
                 rule.Version))
             .ToArray();
@@ -219,5 +223,21 @@ public sealed class ResourceAdminService
     {
         var trimmed = routePath.Trim();
         return trimmed.StartsWith("/", StringComparison.Ordinal) ? trimmed : $"/{trimmed}";
+    }
+
+    private static IReadOnlyCollection<ResponseCaseCondition> MapResponseCaseConditions(
+        SaveResponseCaseCommand responseCase)
+    {
+        if (responseCase.Conditions is { Count: > 0 })
+        {
+            return responseCase.Conditions
+                .Select(condition => new ResponseCaseCondition(condition.QueryKey, condition.QueryValue))
+                .ToArray();
+        }
+
+        return new[]
+        {
+            new ResponseCaseCondition(responseCase.QueryKey, responseCase.QueryValue),
+        };
     }
 }

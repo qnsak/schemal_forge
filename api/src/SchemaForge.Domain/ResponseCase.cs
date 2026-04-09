@@ -11,42 +11,52 @@ public sealed class ResponseCase
         string queryValue,
         JsonElement responseTemplate,
         string responseShape)
+        : this(
+            priority,
+            new[] { new ResponseCaseCondition(queryKey, queryValue) },
+            responseTemplate,
+            responseShape)
+    {
+    }
+
+    public ResponseCase(
+        int priority,
+        IReadOnlyCollection<ResponseCaseCondition> conditions,
+        JsonElement responseTemplate,
+        string responseShape)
     {
         if (priority < 0)
         {
             throw new ArgumentException("Priority must be zero or greater.", nameof(priority));
         }
 
-        if (string.IsNullOrWhiteSpace(queryKey))
+        if (conditions is null || conditions.Count == 0)
         {
-            throw new ArgumentException("Query key is required.", nameof(queryKey));
-        }
-
-        if (string.IsNullOrWhiteSpace(queryValue))
-        {
-            throw new ArgumentException("Query value is required.", nameof(queryValue));
+            throw new ArgumentException("At least one condition is required.", nameof(conditions));
         }
 
         ValidateTemplateShape(responseShape, responseTemplate);
 
         Priority = priority;
-        QueryKey = queryKey.Trim();
-        QueryValue = queryValue.Trim();
+        Conditions = conditions.ToArray();
         ResponseTemplate = responseTemplate.Clone();
     }
 
     public int Priority { get; }
 
-    public string QueryKey { get; }
+    public IReadOnlyCollection<ResponseCaseCondition> Conditions { get; }
 
-    public string QueryValue { get; }
+    public string QueryKey => Conditions.First().QueryKey;
+
+    public string QueryValue => Conditions.First().QueryValue;
 
     public JsonElement ResponseTemplate { get; }
 
     public bool Matches(IReadOnlyDictionary<string, IReadOnlyCollection<string>> query)
     {
-        return query.TryGetValue(QueryKey, out var values) &&
-               values.Any(value => string.Equals(value, QueryValue, StringComparison.Ordinal));
+        return Conditions.All(condition =>
+            query.TryGetValue(condition.QueryKey, out var values) &&
+            values.Any(value => string.Equals(value, condition.QueryValue, StringComparison.Ordinal)));
     }
 
     private static void ValidateTemplateShape(string responseShape, JsonElement template)

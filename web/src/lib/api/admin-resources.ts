@@ -24,6 +24,12 @@ export interface AdminResourceDetailRuleCase {
   queryKey: string
   queryValue: string
   responseTemplate: unknown
+  conditions?: AdminResourceDetailRuleCaseCondition[]
+}
+
+export interface AdminResourceDetailRuleCaseCondition {
+  queryKey: string
+  queryValue: string
 }
 
 export interface AdminResourceDetail {
@@ -189,6 +195,10 @@ export async function saveAdminResourceResponse(
       queryKey: string
       queryValue: string
       responseTemplate: unknown
+      conditions?: {
+        queryKey: string
+        queryValue: string
+      }[]
     }[]
     expectedVersion?: number
   },

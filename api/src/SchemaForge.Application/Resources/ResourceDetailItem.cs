@@ -23,4 +23,9 @@ public sealed record ResourceDetailRuleCaseItem(
     int Priority,
     string QueryKey,
     string QueryValue,
-    JsonElement ResponseTemplate);
+    JsonElement ResponseTemplate,
+    IReadOnlyCollection<ResourceDetailRuleCaseConditionItem> Conditions);
+
+public sealed record ResourceDetailRuleCaseConditionItem(
+    string QueryKey,
+    string QueryValue);

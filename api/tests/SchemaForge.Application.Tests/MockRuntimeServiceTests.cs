@@ -157,6 +157,64 @@ public sealed class MockRuntimeServiceTests
         Assert.Equal("Active", body.GetProperty("name").GetString());
     }
 
+    [Fact]
+    public async Task should_match_conditional_template_only_when_all_conditions_match()
+    {
+        var defaultTemplate = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>("{\"name\":\"Default\"}");
+        var caseTemplate = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>("{\"name\":\"Matched\"}");
+        var resource = new ResourceDefinition(
+            "/profiles",
+            new[] { new FieldDefinition("name") },
+            Array.Empty<RecordEntry>(),
+            new[]
+            {
+                new ResponseRule(
+                    "GET",
+                    "/profiles",
+                    ResponseShapes.Single,
+                    defaultTemplate,
+                    new[]
+                    {
+                        new ResponseCase(
+                            1,
+                            new[]
+                            {
+                                new ResponseCaseCondition("status", "active"),
+                                new ResponseCaseCondition("role", "admin"),
+                            },
+                            caseTemplate,
+                            ResponseShapes.Single),
+                    }),
+            });
+
+        var service = new MockRuntimeService(new StubMockWorldReader(resource));
+
+        var matched = await service.GetResponseAsync(
+            new GetMockResponseQuery(
+                "GET",
+                "/profiles",
+                new Dictionary<string, IReadOnlyCollection<string>>
+                {
+                    ["status"] = new[] { "active" },
+                    ["role"] = new[] { "admin" },
+                }),
+            CancellationToken.None);
+        var matchedBody = Assert.IsType<System.Text.Json.JsonElement>(matched.Body);
+        Assert.Equal("Matched", matchedBody.GetProperty("name").GetString());
+
+        var fallback = await service.GetResponseAsync(
+            new GetMockResponseQuery(
+                "GET",
+                "/profiles",
+                new Dictionary<string, IReadOnlyCollection<string>>
+                {
+                    ["status"] = new[] { "active" },
+                }),
+            CancellationToken.None);
+        var fallbackBody = Assert.IsType<System.Text.Json.JsonElement>(fallback.Body);
+        Assert.Equal("Default", fallbackBody.GetProperty("name").GetString());
+    }
+
     private sealed class StubMockWorldReader : IMockWorldReader
     {
         private readonly ResourceDefinition? _resource;
