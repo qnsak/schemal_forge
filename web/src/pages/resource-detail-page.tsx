@@ -152,6 +152,12 @@ function buildCasePreviewState(
   }
 }
 
+function buildCaseQueryExample(responseCase: EditableResponseCase): string {
+  const key = encodeURIComponent(responseCase.queryKey.trim())
+  const value = encodeURIComponent(responseCase.queryValue.trim())
+  return `${key}=${value}`
+}
+
 function serializeResponseEditorState(
   routePath: string,
   responseShape: ResponseShape,
@@ -345,6 +351,7 @@ export function ResourceDetailPage() {
   const [casePreviewQuery, setCasePreviewQuery] = useState("")
   const [responseError, setResponseError] = useState<string | null>(null)
   const [caseValidationErrors, setCaseValidationErrors] = useState<Record<string, string>>({})
+  const [copiedCaseId, setCopiedCaseId] = useState<string | null>(null)
   const [responseTemplateDirty, setResponseTemplateDirty] = useState(false)
   const [responseCases, setResponseCases] = useState<EditableResponseCase[]>([])
   const [savedResponseSnapshot, setSavedResponseSnapshot] = useState("")
@@ -903,6 +910,29 @@ export function ResourceDetailPage() {
     await resourceDetailQuery.refetch()
   }
 
+  async function handleCopyCaseQuery(responseCase: EditableResponseCase) {
+    const queryExample = buildCaseQueryExample(responseCase)
+    if (!queryExample || queryExample === "=") {
+      setResponseError("Case query key/value is required before copying.")
+      return
+    }
+
+    try {
+      if (!navigator.clipboard) {
+        throw new Error("Clipboard API is unavailable.")
+      }
+
+      await navigator.clipboard.writeText(queryExample)
+      setCopiedCaseId(responseCase.id)
+      setTimeout(() => {
+        setCopiedCaseId((previous) => (previous === responseCase.id ? null : previous))
+      }, 1200)
+      pushActivity("preview", `Copied case query: ${queryExample}`)
+    } catch {
+      setResponseError("Could not copy case query. Please check browser permissions.")
+    }
+  }
+
   async function handlePreview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setPreviewError(null)
@@ -1142,90 +1172,135 @@ export function ResourceDetailPage() {
               {responseCases.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No conditional cases. Default template will be used.</p>
               ) : (
-                <div className="space-y-3">
-                  {responseCases.map((responseCase, index) => (
-                    <div
-                      key={responseCase.id}
-                      className={cn(
-                        "rounded-md border p-3",
-                        caseValidationErrors[responseCase.id]
-                          ? "border-destructive/50 bg-destructive/5"
-                          : "border-border",
-                      )}
-                    >
-                      <div className="grid gap-2 md:grid-cols-4">
-                        <div className="flex h-10 items-center rounded-md border border-border bg-muted px-3 text-sm text-muted-foreground">
-                          Priority {responseCase.priority}
-                        </div>
-                        <input
-                          type="text"
-                          value={responseCase.queryKey}
-                          aria-label={`case query key ${responseCase.id}`}
-                          onChange={(event) =>
-                            updateResponseCase(responseCase.id, "queryKey", event.target.value)
-                          }
-                          placeholder="query key"
-                          className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                        />
-                        <input
-                          type="text"
-                          value={responseCase.queryValue}
-                          aria-label={`case query value ${responseCase.id}`}
-                          onChange={(event) =>
-                            updateResponseCase(responseCase.id, "queryValue", event.target.value)
-                          }
-                          placeholder="query value"
-                          className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                        />
-                        <div className="flex justify-end gap-2">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => moveResponseCase(responseCase.id, "up")}
-                            disabled={index === 0}
-                            aria-label={`move case up ${responseCase.id}`}
+                <div className="overflow-x-auto rounded-md border border-border">
+                  <table className="w-full min-w-[880px] border-collapse text-sm">
+                    <thead className="bg-muted/40 text-left">
+                      <tr>
+                        <th className="px-3 py-2 font-medium text-foreground">Priority</th>
+                        <th className="px-3 py-2 font-medium text-foreground">Query Key</th>
+                        <th className="px-3 py-2 font-medium text-foreground">Query Value</th>
+                        <th className="px-3 py-2 font-medium text-foreground">Status</th>
+                        <th className="px-3 py-2 font-medium text-foreground">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {responseCases.map((responseCase, index) => {
+                        const templateValidation = parseTemplateByShape(responseShape, responseCase.templateText)
+                        const rowStatus = caseValidationErrors[responseCase.id]
+                          ? "Error"
+                          : templateValidation.ok
+                            ? "Ready"
+                            : "Invalid Template"
+
+                        return (
+                          <tr
+                            key={responseCase.id}
+                            className={cn(
+                              "border-t border-border align-top",
+                              caseValidationErrors[responseCase.id] ? "bg-destructive/5" : "",
+                            )}
                           >
-                            Up
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => moveResponseCase(responseCase.id, "down")}
-                            disabled={index === responseCases.length - 1}
-                            aria-label={`move case down ${responseCase.id}`}
-                          >
-                            Down
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => removeResponseCase(responseCase.id)}
-                          >
-                            Remove
-                          </Button>
-                        </div>
-                      </div>
-                      <textarea
-                        value={responseCase.templateText}
-                        aria-label={`case template ${responseCase.id}`}
-                        onChange={(event) =>
-                          updateResponseCase(responseCase.id, "templateText", event.target.value)
-                        }
-                        className="mt-2 min-h-28 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                      />
-                      {caseValidationErrors[responseCase.id] ? (
-                        <p
-                          className="mt-2 text-xs text-destructive"
-                          aria-label={`case error ${responseCase.id}`}
-                        >
-                          {caseValidationErrors[responseCase.id]}
-                        </p>
-                      ) : null}
-                    </div>
-                  ))}
+                            <td className="px-3 py-2 text-muted-foreground">#{responseCase.priority}</td>
+                            <td className="px-3 py-2">
+                              <input
+                                type="text"
+                                value={responseCase.queryKey}
+                                aria-label={`case query key ${responseCase.id}`}
+                                onChange={(event) =>
+                                  updateResponseCase(responseCase.id, "queryKey", event.target.value)
+                                }
+                                placeholder="query key"
+                                className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                              />
+                            </td>
+                            <td className="px-3 py-2">
+                              <input
+                                type="text"
+                                value={responseCase.queryValue}
+                                aria-label={`case query value ${responseCase.id}`}
+                                onChange={(event) =>
+                                  updateResponseCase(responseCase.id, "queryValue", event.target.value)
+                                }
+                                placeholder="query value"
+                                className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                              />
+                            </td>
+                            <td className="px-3 py-2">
+                              <span
+                                className={cn(
+                                  "inline-flex rounded-full px-2 py-1 text-xs font-medium",
+                                  rowStatus === "Ready" && "bg-emerald-100 text-emerald-700",
+                                  rowStatus !== "Ready" && "bg-amber-100 text-amber-700",
+                                  rowStatus === "Error" && "bg-red-100 text-red-700",
+                                )}
+                              >
+                                {rowStatus}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2">
+                              <div className="flex flex-wrap gap-2">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => moveResponseCase(responseCase.id, "up")}
+                                  disabled={index === 0}
+                                  aria-label={`move case up ${responseCase.id}`}
+                                >
+                                  Up
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => moveResponseCase(responseCase.id, "down")}
+                                  disabled={index === responseCases.length - 1}
+                                  aria-label={`move case down ${responseCase.id}`}
+                                >
+                                  Down
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => {
+                                    void handleCopyCaseQuery(responseCase)
+                                  }}
+                                  aria-label={`copy case query ${responseCase.id}`}
+                                >
+                                  {copiedCaseId === responseCase.id ? "Copied" : "Copy Query"}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => removeResponseCase(responseCase.id)}
+                                >
+                                  Remove
+                                </Button>
+                              </div>
+                              <textarea
+                                value={responseCase.templateText}
+                                aria-label={`case template ${responseCase.id}`}
+                                onChange={(event) =>
+                                  updateResponseCase(responseCase.id, "templateText", event.target.value)
+                                }
+                                className="mt-2 min-h-24 w-full rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                              />
+                              {caseValidationErrors[responseCase.id] ? (
+                                <p
+                                  className="mt-1 text-xs text-destructive"
+                                  aria-label={`case error ${responseCase.id}`}
+                                >
+                                  {caseValidationErrors[responseCase.id]}
+                                </p>
+                              ) : null}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </div>

@@ -451,6 +451,31 @@ describe("ResourceDetailPage", () => {
     expect(saveResponseMutateAsync).not.toHaveBeenCalled()
   })
 
+  it("copies query example from conditional case row", async () => {
+    const queryClient = new QueryClient()
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+    fireEvent.change(screen.getByPlaceholderText("query key"), {
+      target: { value: "user status" },
+    })
+    fireEvent.change(screen.getByPlaceholderText("query value"), {
+      target: { value: "active user" },
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: /copy case query/i }))
+
+    await waitFor(() => {
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith("user%20status=active%20user")
+    })
+    expect(screen.getByText("Copied case query: user%20status=active%20user")).toBeInTheDocument()
+  })
+
   it("loads cases from matching route rule", async () => {
     const queryClient = new QueryClient()
     resourceDetailData.rules = [
