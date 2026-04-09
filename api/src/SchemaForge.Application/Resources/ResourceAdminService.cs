@@ -99,6 +99,52 @@ public sealed class ResourceAdminService
         return Map(updatedResource);
     }
 
+    public async Task<ResourceListItem> SaveResponseAsync(
+        SaveResponseCommand command,
+        CancellationToken cancellationToken)
+    {
+        var resource = await _repository.GetByIdAsync(command.ResourceId, cancellationToken);
+
+        if (resource is null)
+        {
+            throw new KeyNotFoundException($"Resource '{command.ResourceId}' was not found.");
+        }
+
+        var responseRule = new ResponseRule(
+            "GET",
+            command.RoutePath,
+            command.ResponseShape,
+            command.ResponseTemplate);
+
+        var existingRules = resource.Definition.ResponseRules.ToArray();
+        var existingIndex = Array.FindIndex(
+            existingRules,
+            existing =>
+                existing.HttpMethod == responseRule.HttpMethod &&
+                existing.RoutePath == responseRule.RoutePath);
+
+        if (existingIndex >= 0)
+        {
+            existingRules[existingIndex] = responseRule;
+        }
+        else
+        {
+            existingRules = existingRules.Concat([responseRule]).ToArray();
+        }
+
+        var updatedDefinition = new ResourceDefinition(
+            resource.Definition.RoutePath,
+            resource.Definition.Fields,
+            resource.Definition.Records,
+            existingRules);
+
+        var updatedResource = await _repository.UpdateAsync(
+            resource with { Definition = updatedDefinition },
+            cancellationToken);
+
+        return Map(updatedResource);
+    }
+
     private static ResourceListItem Map(ManagedResource resource)
     {
         return new ResourceListItem(
@@ -118,7 +164,11 @@ public sealed class ResourceAdminService
             .Select(record => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(record.Values))
             .ToArray();
         var rules = resource.Definition.ResponseRules
-            .Select(rule => new ResourceDetailRuleItem(rule.HttpMethod, rule.RoutePath, rule.ResponseShape))
+            .Select(rule => new ResourceDetailRuleItem(
+                rule.HttpMethod,
+                rule.RoutePath,
+                rule.ResponseShape,
+                rule.ResponseTemplate?.Clone()))
             .ToArray();
 
         return new ResourceDetailItem(

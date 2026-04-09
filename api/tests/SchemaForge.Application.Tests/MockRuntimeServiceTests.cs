@@ -37,8 +37,9 @@ public sealed class MockRuntimeServiceTests
         var result = await service.GetResponseAsync(new GetMockResponseQuery("GET", "/article"), CancellationToken.None);
 
         Assert.Equal(MockResponseStatus.Ok, result.Status);
-        Assert.Equal(1, result.Body?["id"]);
-        Assert.Equal("First article", result.Body?["name"]);
+        var body = Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(result.Body);
+        Assert.Equal(1, body["id"]);
+        Assert.Equal("First article", body["name"]);
     }
 
     [Fact]
@@ -50,6 +51,29 @@ public sealed class MockRuntimeServiceTests
 
         Assert.Equal(MockResponseStatus.NotFound, result.Status);
         Assert.Null(result.Body);
+    }
+
+    [Fact]
+    public async Task should_return_response_template_when_rule_contains_template()
+    {
+        var template = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>("[{\"name\":\"Tom\",\"no\":0}]");
+        var resource = new ResourceDefinition(
+            "/profiles",
+            new[] { new FieldDefinition("name") },
+            Array.Empty<RecordEntry>(),
+            new[]
+            {
+                new ResponseRule("GET", "/profiles", ResponseShapes.List, template),
+            });
+
+        var service = new MockRuntimeService(new StubMockWorldReader(resource));
+
+        var result = await service.GetResponseAsync(new GetMockResponseQuery("GET", "/profiles"), CancellationToken.None);
+
+        Assert.Equal(MockResponseStatus.Ok, result.Status);
+        var body = Assert.IsType<System.Text.Json.JsonElement>(result.Body);
+        Assert.Equal(System.Text.Json.JsonValueKind.Array, body.ValueKind);
+        Assert.Single(body.EnumerateArray());
     }
 
     private sealed class StubMockWorldReader : IMockWorldReader

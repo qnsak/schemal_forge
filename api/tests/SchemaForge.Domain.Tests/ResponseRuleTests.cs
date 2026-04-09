@@ -1,3 +1,4 @@
+using System.Text.Json;
 using SchemaForge.Domain;
 
 namespace SchemaForge.Domain.Tests;
@@ -10,6 +11,26 @@ public sealed class ResponseRuleTests
     public void should_allow_only_single_or_list_response_shape(string responseShape)
     {
         var action = () => new ResponseRule("GET", "/article", responseShape);
+
+        Assert.Throws<ArgumentException>(action);
+    }
+
+    [Fact]
+    public void should_reject_non_object_template_for_single_shape()
+    {
+        var template = JsonSerializer.Deserialize<JsonElement>("[]");
+
+        var action = () => new ResponseRule("GET", "/article", ResponseShapes.Single, template);
+
+        Assert.Throws<ArgumentException>(action);
+    }
+
+    [Fact]
+    public void should_reject_non_array_template_for_list_shape()
+    {
+        var template = JsonSerializer.Deserialize<JsonElement>("{}");
+
+        var action = () => new ResponseRule("GET", "/article", ResponseShapes.List, template);
 
         Assert.Throws<ArgumentException>(action);
     }

@@ -8,12 +8,12 @@ import { ResourceDetailPage } from "@/pages/resource-detail-page"
 const {
   addFieldMutateAsync,
   addTableRecordMutateAsync,
-  addRuleMutateAsync,
+  saveResponseMutateAsync,
   previewMockResponse,
 } = vi.hoisted(() => ({
   addFieldMutateAsync: vi.fn(),
   addTableRecordMutateAsync: vi.fn(),
-  addRuleMutateAsync: vi.fn(),
+  saveResponseMutateAsync: vi.fn(),
   previewMockResponse: vi.fn(),
 }))
 
@@ -44,7 +44,14 @@ vi.mock("@/hooks/use-admin-resources", () => ({
       routePath: "/hello",
       fields: [{ name: "user" }],
       records: [{ user: { name: "Tom", no: "001" } }],
-      rules: [],
+      rules: [
+        {
+          httpMethod: "GET",
+          routePath: "/hello",
+          responseShape: "single",
+          responseTemplate: { user: { name: "Tom", no: 0 } },
+        },
+      ],
     },
   }),
   useAddFieldMutation: () => ({
@@ -55,8 +62,8 @@ vi.mock("@/hooks/use-admin-resources", () => ({
     mutateAsync: addTableRecordMutateAsync,
     isPending: false,
   }),
-  useAddRuleMutation: () => ({
-    mutateAsync: addRuleMutateAsync,
+  useSaveResponseMutation: () => ({
+    mutateAsync: saveResponseMutateAsync,
     isPending: false,
   }),
 }))
@@ -191,6 +198,35 @@ describe("ResourceDetailPage", () => {
             defaultValue: "001",
           },
         ],
+      })
+    })
+  })
+
+  it("saves edited response template with fixed GET method", async () => {
+    const queryClient = new QueryClient()
+    saveResponseMutateAsync.mockResolvedValue({})
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.change(screen.getByLabelText("Response Shape"), {
+      target: { value: "list" },
+    })
+    fireEvent.change(screen.getByLabelText("Response Template JSON"), {
+      target: { value: '[{"name":"","no":0}]' },
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "Save Response" }))
+
+    await waitFor(() => {
+      expect(saveResponseMutateAsync).toHaveBeenCalledWith({
+        resourceId: "resource-hello",
+        routePath: "/hello",
+        responseShape: "list",
+        responseTemplate: [{ name: "", no: 0 }],
       })
     })
   })

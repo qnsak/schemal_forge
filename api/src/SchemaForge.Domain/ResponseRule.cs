@@ -1,8 +1,14 @@
+using System.Text.Json;
+
 namespace SchemaForge.Domain;
 
 public sealed class ResponseRule
 {
-    public ResponseRule(string httpMethod, string routePath, string responseShape)
+    public ResponseRule(
+        string httpMethod,
+        string routePath,
+        string responseShape,
+        JsonElement? responseTemplate = null)
     {
         if (string.IsNullOrWhiteSpace(httpMethod))
         {
@@ -19,9 +25,15 @@ public sealed class ResponseRule
             throw new ArgumentException("Response shape must be single or list.", nameof(responseShape));
         }
 
+        if (responseTemplate.HasValue)
+        {
+            ValidateTemplateShape(responseShape, responseTemplate.Value);
+        }
+
         HttpMethod = httpMethod.ToUpperInvariant();
         RoutePath = NormalizeRoutePath(routePath);
         ResponseShape = responseShape;
+        ResponseTemplate = responseTemplate?.Clone();
     }
 
     public string HttpMethod { get; }
@@ -30,10 +42,25 @@ public sealed class ResponseRule
 
     public string ResponseShape { get; }
 
+    public JsonElement? ResponseTemplate { get; }
+
     private static string NormalizeRoutePath(string routePath)
     {
         var trimmed = routePath.Trim();
 
         return trimmed.StartsWith("/", StringComparison.Ordinal) ? trimmed : $"/{trimmed}";
+    }
+
+    private static void ValidateTemplateShape(string responseShape, JsonElement template)
+    {
+        if (responseShape == ResponseShapes.Single && template.ValueKind != JsonValueKind.Object)
+        {
+            throw new ArgumentException("Single response shape requires an object template.", nameof(template));
+        }
+
+        if (responseShape == ResponseShapes.List && template.ValueKind != JsonValueKind.Array)
+        {
+            throw new ArgumentException("List response shape requires an array template.", nameof(template));
+        }
     }
 }

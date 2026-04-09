@@ -397,6 +397,68 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
+    [Fact]
+    public async Task put_response_should_save_template_and_replace_existing_rule()
+    {
+        var resourceId = await CreateResourceWithFieldAsync("/profiles", "name");
+
+        var firstResponse = await _client.PutAsJsonAsync($"/admin/api/resources/{resourceId}/response", new
+        {
+            routePath = "/profiles",
+            responseShape = "single",
+            responseTemplate = new
+            {
+                name = "Tom",
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+
+        var secondResponse = await _client.PutAsJsonAsync($"/admin/api/resources/{resourceId}/response", new
+        {
+            routePath = "/profiles",
+            responseShape = "list",
+            responseTemplate = new[]
+            {
+                new
+                {
+                    name = "Tom",
+                },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, secondResponse.StatusCode);
+
+        var detailResponse = await _client.GetAsync($"/admin/api/resources/{resourceId}");
+        Assert.Equal(HttpStatusCode.OK, detailResponse.StatusCode);
+
+        await using var stream = await detailResponse.Content.ReadAsStreamAsync();
+        using var document = await JsonDocument.ParseAsync(stream);
+
+        var rules = document.RootElement.GetProperty("rules");
+        Assert.Equal(1, rules.GetArrayLength());
+        Assert.Equal("GET", rules[0].GetProperty("httpMethod").GetString());
+        Assert.Equal("/profiles", rules[0].GetProperty("routePath").GetString());
+        Assert.Equal("list", rules[0].GetProperty("responseShape").GetString());
+        Assert.Equal(JsonValueKind.Array, rules[0].GetProperty("responseTemplate").ValueKind);
+    }
+
+    [Fact]
+    public async Task put_response_should_reject_shape_and_template_mismatch()
+    {
+        var resourceId = await CreateResourceWithFieldAsync("/profiles", "name");
+
+        var response = await _client.PutAsJsonAsync($"/admin/api/resources/{resourceId}/response", new
+        {
+            routePath = "/profiles",
+            responseShape = "list",
+            responseTemplate = new
+            {
+                name = "Tom",
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     private async Task<string> CreateResourceWithFieldAsync(string routePath, string fieldName)
     {
         var createResponse = await _client.PostAsJsonAsync("/admin/api/resources", new

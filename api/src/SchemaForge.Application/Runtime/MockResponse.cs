@@ -2,7 +2,7 @@ namespace SchemaForge.Application.Runtime;
 
 public sealed class MockResponse
 {
-    public MockResponse(MockResponseStatus status, IReadOnlyDictionary<string, object?>? body)
+    public MockResponse(MockResponseStatus status, object? body)
     {
         Status = status;
         Body = body;
@@ -10,5 +10,5 @@ public sealed class MockResponse
 
     public MockResponseStatus Status { get; }
 
-    public IReadOnlyDictionary<string, object?>? Body { get; }
+    public object? Body { get; }
 }

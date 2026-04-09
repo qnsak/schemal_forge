@@ -3,10 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   addAdminResourceField,
   addAdminResourceTableRecord,
-  addAdminResourceRule,
   createAdminResource,
   getAdminResourceDetail,
   listAdminResources,
+  saveAdminResourceResponse,
   type AdminResourceDetail,
   type ResponseShape,
   type TableRecordRowPayload,
@@ -76,25 +76,25 @@ export function useAddTableRecordMutation() {
   })
 }
 
-export function useAddRuleMutation() {
+export function useSaveResponseMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: ({
       resourceId,
-      httpMethod,
       routePath,
       responseShape,
+      responseTemplate,
     }: {
       resourceId: string
-      httpMethod: string
       routePath: string
       responseShape: ResponseShape
+      responseTemplate: unknown
     }) =>
-      addAdminResourceRule(resourceId, {
-        httpMethod,
+      saveAdminResourceResponse(resourceId, {
         routePath,
         responseShape,
+        responseTemplate,
       }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: adminResourcesQueryKey })

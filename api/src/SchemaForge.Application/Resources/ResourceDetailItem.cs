@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace SchemaForge.Application.Resources;
 
 public sealed record ResourceDetailItem(
@@ -9,4 +11,8 @@ public sealed record ResourceDetailItem(
 
 public sealed record ResourceDetailFieldItem(string Name);
 
-public sealed record ResourceDetailRuleItem(string HttpMethod, string RoutePath, string ResponseShape);
+public sealed record ResourceDetailRuleItem(
+    string HttpMethod,
+    string RoutePath,
+    string ResponseShape,
+    JsonElement? ResponseTemplate);

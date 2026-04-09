@@ -30,6 +30,11 @@ public sealed class MockRuntimeService
             return new MockResponse(MockResponseStatus.NotFound, null);
         }
 
+        if (rule.ResponseTemplate.HasValue)
+        {
+            return new MockResponse(MockResponseStatus.Ok, rule.ResponseTemplate.Value.Clone());
+        }
+
         if (rule.ResponseShape == ResponseShapes.Single)
         {
             var record = resource.Records.FirstOrDefault();

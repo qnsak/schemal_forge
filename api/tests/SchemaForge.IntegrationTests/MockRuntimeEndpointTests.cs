@@ -153,4 +153,42 @@ public sealed class MockRuntimeEndpointTests : IClassFixture<WebApplicationFacto
         Assert.Equal("Tom", user.GetProperty("name").GetString());
         Assert.Equal("A-01", user.GetProperty("no").GetString());
     }
+
+    [Fact]
+    public async Task get_mock_dynamic_resource_should_return_saved_response_template()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "/template-profiles",
+        });
+
+        await using var createStream = await createResponse.Content.ReadAsStreamAsync();
+        using var createDocument = await JsonDocument.ParseAsync(createStream);
+        var resourceId = createDocument.RootElement.GetProperty("id").GetString();
+
+        var saveResponse = await _client.PutAsJsonAsync($"/admin/api/resources/{resourceId}/response", new
+        {
+            routePath = "/template-profiles",
+            responseShape = "list",
+            responseTemplate = new[]
+            {
+                new
+                {
+                    name = "Tom",
+                    no = 0,
+                },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, saveResponse.StatusCode);
+
+        var response = await _client.GetAsync("/mock/template-profiles");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        using var document = await JsonDocument.ParseAsync(stream);
+
+        Assert.Equal(JsonValueKind.Array, document.RootElement.ValueKind);
+        Assert.Equal("Tom", document.RootElement[0].GetProperty("name").GetString());
+        Assert.Equal(0, document.RootElement[0].GetProperty("no").GetInt32());
+    }
 }

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using SchemaForge.Application;
 using SchemaForge.Application.Resources;
 using SchemaForge.Application.Runtime;
@@ -165,6 +166,34 @@ app.MapPost("/admin/api/resources/{id}/rules", async (
     }
 });
 
+app.MapPut("/admin/api/resources/{id}/response", async (
+    string id,
+    SaveResponseRequest request,
+    ResourceAdminService resourceAdminService,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var resource = await resourceAdminService.SaveResponseAsync(
+            new SaveResponseCommand(id, request.RoutePath, request.ResponseShape, request.ResponseTemplate),
+            cancellationToken);
+
+        return Results.Ok(resource);
+    }
+    catch (KeyNotFoundException)
+    {
+        return Results.NotFound();
+    }
+    catch (ArgumentException exception)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+    catch (InvalidOperationException exception)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+});
+
 app.MapMethods("/mock/{**path}", new[] { "GET" }, async (
     string? path,
     HttpContext httpContext,
@@ -192,3 +221,4 @@ internal sealed record AddRecordRequest(Dictionary<string, object?> Values);
 internal sealed record AddTableRecordRequest(IReadOnlyCollection<AddTableRecordRowRequest> Rows);
 internal sealed record AddTableRecordRowRequest(string Name, string? ParentName, string DefaultValue);
 internal sealed record AddRuleRequest(string HttpMethod, string RoutePath, string ResponseShape);
+internal sealed record SaveResponseRequest(string RoutePath, string ResponseShape, JsonElement ResponseTemplate);

@@ -6,9 +6,9 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import {
   useAddFieldMutation,
   useAddTableRecordMutation,
-  useAddRuleMutation,
   useAdminResourceDetailQuery,
   useAdminResourcesQuery,
+  useSaveResponseMutation,
 } from "@/hooks/use-admin-resources"
 import { ApiError, previewMockResponse, type ResponseShape } from "@/lib/api/admin-resources"
 import { cn } from "@/lib/utils"
@@ -122,6 +122,60 @@ function collectObjectFieldNames(value: Record<string, unknown>): string[] {
   return [...names]
 }
 
+function parsePrimitiveValue(value: string): string | number | boolean {
+  const trimmed = value.trim()
+
+  if (trimmed.toLowerCase() === "true") {
+    return true
+  }
+
+  if (trimmed.toLowerCase() === "false") {
+    return false
+  }
+
+  const numberValue = Number(trimmed)
+  if (trimmed.length > 0 && Number.isFinite(numberValue)) {
+    return numberValue
+  }
+
+  return value
+}
+
+function buildTemplateObjectFromConfiguredRows(rows: EditableConfiguredFieldRow[]): Record<string, unknown> {
+  const root: Record<string, unknown> = {}
+
+  for (const row of rows) {
+    if (!row.name.trim()) {
+      continue
+    }
+
+    const name = row.name.trim()
+    const parentName = row.parentName.trim()
+    const value = parsePrimitiveValue(row.defaultValue)
+
+    if (!parentName) {
+      root[name] = value
+      continue
+    }
+
+    if (!isRecordLike(root[parentName])) {
+      root[parentName] = {}
+    }
+
+    const parentObject = root[parentName] as Record<string, unknown>
+    parentObject[name] = value
+  }
+
+  return root
+}
+
+function buildTemplateObjectFromFieldNames(fieldNames: string[]): Record<string, unknown> {
+  return fieldNames.reduce<Record<string, unknown>>((acc, fieldName) => {
+    acc[fieldName] = ""
+    return acc
+  }, {})
+}
+
 export function ResourceDetailPage() {
   const { resourceId } = useParams({ from: "/resources/$resourceId" })
 
@@ -129,7 +183,7 @@ export function ResourceDetailPage() {
   const resourceDetailQuery = useAdminResourceDetailQuery(resourceId)
   const addFieldMutation = useAddFieldMutation()
   const addTableRecordMutation = useAddTableRecordMutation()
-  const addRuleMutation = useAddRuleMutation()
+  const saveResponseMutation = useSaveResponseMutation()
   const previewMutation = useMutation({
     mutationFn: previewMockResponse,
   })
@@ -143,10 +197,11 @@ export function ResourceDetailPage() {
     },
   ])
   const [fieldError, setFieldError] = useState<string | null>(null)
-  const [ruleHttpMethod, setRuleHttpMethod] = useState("GET")
-  const [ruleRoutePath, setRuleRoutePath] = useState("")
-  const [ruleShape, setRuleShape] = useState<ResponseShape>("single")
-  const [ruleError, setRuleError] = useState<string | null>(null)
+  const [responseRoutePath, setResponseRoutePath] = useState("")
+  const [responseShape, setResponseShape] = useState<ResponseShape>("single")
+  const [responseTemplateText, setResponseTemplateText] = useState("")
+  const [responseError, setResponseError] = useState<string | null>(null)
+  const [responseTemplateDirty, setResponseTemplateDirty] = useState(false)
   const [previewPath, setPreviewPath] = useState("")
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle")
@@ -162,6 +217,9 @@ export function ResourceDetailPage() {
   const configuredFieldRows = isRecordLike(firstRecord) ? buildConfiguredFieldRows(firstRecord) : []
   const existingObjectFieldNames = isRecordLike(firstRecord) ? collectObjectFieldNames(firstRecord) : []
   const existingFieldNames = (resourceDetailQuery.data?.fields ?? []).map((field) => field.name)
+  const savedResponseRule = (resourceDetailQuery.data?.rules ?? []).find(
+    (rule) => rule.httpMethod === "GET",
+  )
   const parentFieldOptions = Array.from(
     new Set([
       ...existingObjectFieldNames,
@@ -169,19 +227,50 @@ export function ResourceDetailPage() {
     ]),
   )
   const configuredRowsSeed = JSON.stringify(configuredFieldRows)
+  const generatedTemplateObject =
+    editableConfiguredRows.length > 0
+      ? buildTemplateObjectFromConfiguredRows(editableConfiguredRows)
+      : buildTemplateObjectFromFieldNames(existingFieldNames)
 
   useEffect(() => {
     if (!selectedResource) {
       return
     }
 
-    setRuleRoutePath(selectedResource.routePath)
+    setResponseRoutePath(selectedResource.routePath)
     setPreviewPath(selectedResource.routePath)
+    setResponseTemplateDirty(false)
   }, [selectedResource?.id])
 
   useEffect(() => {
     setEditableConfiguredRows(toEditableConfiguredRows(configuredFieldRows))
   }, [configuredRowsSeed])
+
+  useEffect(() => {
+    if (responseTemplateDirty) {
+      return
+    }
+
+    if (savedResponseRule?.responseTemplate !== undefined) {
+      setResponseTemplateText(JSON.stringify(savedResponseRule.responseTemplate, null, 2))
+      setResponseShape(savedResponseRule.responseShape)
+      if (savedResponseRule.routePath) {
+        setResponseRoutePath(savedResponseRule.routePath)
+      }
+      return
+    }
+
+    const defaultTemplate =
+      responseShape === "list" ? [generatedTemplateObject] : generatedTemplateObject
+    setResponseTemplateText(JSON.stringify(defaultTemplate, null, 2))
+  }, [
+    generatedTemplateObject,
+    responseShape,
+    responseTemplateDirty,
+    savedResponseRule?.responseShape,
+    savedResponseRule?.responseTemplate,
+    savedResponseRule?.routePath,
+  ])
 
   function pushActivity(kind: ActivityItem["kind"], message: string) {
     const item: ActivityItem = {
@@ -379,37 +468,76 @@ export function ResourceDetailPage() {
     }
   }
 
-  async function handleAddRule(event: FormEvent<HTMLFormElement>) {
+  function resetTemplateFromFields() {
+    const template = responseShape === "list" ? [generatedTemplateObject] : generatedTemplateObject
+    setResponseTemplateText(JSON.stringify(template, null, 2))
+    setResponseTemplateDirty(false)
+    setResponseError(null)
+  }
+
+  function formatTemplateJson() {
+    setResponseError(null)
+
+    try {
+      const parsed = JSON.parse(responseTemplateText) as unknown
+      setResponseTemplateText(JSON.stringify(parsed, null, 2))
+    } catch {
+      setResponseError("Template is not valid JSON.")
+    }
+  }
+
+  async function handleSaveResponse(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setRuleError(null)
+    setResponseError(null)
 
     if (!selectedResource) {
-      setRuleError("Resource not found.")
+      setResponseError("Resource not found.")
       return
     }
 
-    const normalizedRoutePath = ruleRoutePath.trim()
+    const normalizedRoutePath = responseRoutePath.trim()
 
     if (!normalizedRoutePath) {
-      setRuleError("Rule route path is required.")
+      setResponseError("Response route path is required.")
+      return
+    }
+
+    let parsedTemplate: unknown
+
+    try {
+      parsedTemplate = JSON.parse(responseTemplateText) as unknown
+    } catch {
+      setResponseError("Template is not valid JSON.")
+      return
+    }
+
+    if (responseShape === "single" && !isRecordLike(parsedTemplate)) {
+      setResponseError("Single shape requires an object JSON template.")
+      return
+    }
+
+    if (responseShape === "list" && !Array.isArray(parsedTemplate)) {
+      setResponseError("List shape requires an array JSON template.")
       return
     }
 
     try {
-      await addRuleMutation.mutateAsync({
+      await saveResponseMutation.mutateAsync({
         resourceId: selectedResource.id,
-        httpMethod: ruleHttpMethod,
         routePath: normalizedRoutePath,
-        responseShape: ruleShape,
+        responseShape,
+        responseTemplate: parsedTemplate,
       })
-      pushActivity("rule", `Added rule ${ruleHttpMethod} ${normalizedRoutePath} (${ruleShape})`)
+      pushActivity("rule", `Saved response GET ${normalizedRoutePath} (${responseShape})`)
+      setResponseTemplateText(JSON.stringify(parsedTemplate, null, 2))
+      setResponseTemplateDirty(false)
     } catch (error) {
       if (error instanceof ApiError) {
-        setRuleError(error.message)
+        setResponseError(error.message)
         return
       }
 
-      setRuleError("Could not add rule. Please retry.")
+      setResponseError("Could not save response. Please retry.")
     }
   }
 
@@ -609,34 +737,63 @@ export function ResourceDetailPage() {
       </div>
 
       <div className="rounded-2xl border border-border bg-card/80 p-5">
-          <h4 className="text-lg font-semibold text-foreground">Add Rule</h4>
-          <form className="mt-4 space-y-3" onSubmit={handleAddRule}>
-            <select
-              value={ruleHttpMethod}
-              onChange={(event) => setRuleHttpMethod(event.target.value)}
-              className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              <option value="GET">GET</option>
-            </select>
+          <h4 className="text-lg font-semibold text-foreground">Edit Response</h4>
+          <form className="mt-4 space-y-3" onSubmit={handleSaveResponse}>
+            <p className="text-sm text-muted-foreground">HTTP method is fixed to GET.</p>
+            <label htmlFor="response-route-path" className="block text-sm font-medium text-foreground">
+              Route Path
+            </label>
             <input
+              id="response-route-path"
               type="text"
-              value={ruleRoutePath}
-              onChange={(event) => setRuleRoutePath(event.target.value)}
+              value={responseRoutePath}
+              onChange={(event) => setResponseRoutePath(event.target.value)}
               placeholder="/articles"
               className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             />
+            <label htmlFor="response-shape" className="block text-sm font-medium text-foreground">
+              Response Shape
+            </label>
             <select
-              value={ruleShape}
-              onChange={(event) => setRuleShape(event.target.value as ResponseShape)}
+              id="response-shape"
+              value={responseShape}
+              onChange={(event) => {
+                setResponseShape(event.target.value as ResponseShape)
+                setResponseTemplateDirty(true)
+              }}
               className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               <option value="single">single</option>
               <option value="list">list</option>
             </select>
-            <InlineError message={ruleError} />
-            <Button type="submit" disabled={addRuleMutation.isPending}>
-              {addRuleMutation.isPending ? "Adding..." : "Add Rule"}
-            </Button>
+            <div className="rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground">
+              <span className="font-medium">Current fields: </span>
+              {existingFieldNames.length > 0 ? existingFieldNames.join(", ") : "-"}
+            </div>
+            <label htmlFor="response-template" className="block text-sm font-medium text-foreground">
+              Response Template JSON
+            </label>
+            <textarea
+              id="response-template"
+              value={responseTemplateText}
+              onChange={(event) => {
+                setResponseTemplateText(event.target.value)
+                setResponseTemplateDirty(true)
+              }}
+              className="min-h-44 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            />
+            <InlineError message={responseError} />
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="outline" onClick={resetTemplateFromFields}>
+                Generate from Fields
+              </Button>
+              <Button type="button" variant="outline" onClick={formatTemplateJson}>
+                Format JSON
+              </Button>
+              <Button type="submit" disabled={saveResponseMutation.isPending}>
+                {saveResponseMutation.isPending ? "Saving..." : "Save Response"}
+              </Button>
+            </div>
           </form>
       </div>
 

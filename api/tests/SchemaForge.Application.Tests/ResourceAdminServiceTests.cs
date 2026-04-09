@@ -1,3 +1,4 @@
+using System.Text.Json;
 using SchemaForge.Application.Resources;
 using SchemaForge.Domain;
 
@@ -250,6 +251,40 @@ public sealed class ResourceAdminServiceTests
         var detail = await service.GetByIdAsync("missing-resource", CancellationToken.None);
 
         Assert.Null(detail);
+    }
+
+    [Fact]
+    public async Task should_save_and_replace_response_template_for_same_route()
+    {
+        var repository = new InMemoryResourceDefinitionRepository();
+        var service = new ResourceAdminService(repository);
+
+        var resource = await service.CreateAsync(new CreateResourceCommand("/articles"), CancellationToken.None);
+
+        await service.SaveResponseAsync(
+            new SaveResponseCommand(
+                resource.Id,
+                "/articles",
+                ResponseShapes.Single,
+                JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Tom\"}")),
+            CancellationToken.None);
+
+        var updated = await service.SaveResponseAsync(
+            new SaveResponseCommand(
+                resource.Id,
+                "/articles",
+                ResponseShapes.List,
+                JsonSerializer.Deserialize<JsonElement>("[{\"name\":\"Tom\"}]")),
+            CancellationToken.None);
+
+        Assert.Equal(1, updated.RuleCount);
+
+        var detail = await service.GetByIdAsync(resource.Id, CancellationToken.None);
+        Assert.NotNull(detail);
+        var rule = Assert.Single(detail.Rules);
+        Assert.Equal(ResponseShapes.List, rule.ResponseShape);
+        Assert.True(rule.ResponseTemplate.HasValue);
+        Assert.Equal(JsonValueKind.Array, rule.ResponseTemplate.Value.ValueKind);
     }
 
     private sealed class InMemoryResourceDefinitionRepository : IResourceDefinitionRepository

@@ -14,6 +14,7 @@ export interface AdminResourceDetailRule {
   httpMethod: string
   routePath: string
   responseShape: ResponseShape
+  responseTemplate?: unknown
 }
 
 export interface AdminResourceDetail {
@@ -155,6 +156,29 @@ export async function addAdminResourceRule(
 ): Promise<AdminResource> {
   const response = await fetch(`/admin/api/resources/${resourceId}/rules`, {
     method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  })
+
+  if (!response.ok) {
+    throw await parseError(response)
+  }
+
+  return (await response.json()) as AdminResource
+}
+
+export async function saveAdminResourceResponse(
+  resourceId: string,
+  payload: {
+    routePath: string
+    responseShape: ResponseShape
+    responseTemplate: unknown
+  },
+): Promise<AdminResource> {
+  const response = await fetch(`/admin/api/resources/${resourceId}/response`, {
+    method: "PUT",
     headers: {
       "Content-Type": "application/json",
     },
