@@ -117,6 +117,45 @@ public sealed class ResourceAdminServiceTests
     }
 
     [Fact]
+    public async Task should_remove_descendant_fields_when_updating_object_field_to_non_object()
+    {
+        var repository = new InMemoryResourceDefinitionRepository();
+        var service = new ResourceAdminService(repository);
+
+        var resource = await service.CreateAsync(new CreateResourceCommand("/profiles"), CancellationToken.None);
+        await service.AddFieldAsync(
+            new AddFieldCommand(resource.Id, "user", FieldTypes.Object),
+            CancellationToken.None);
+        await service.AddFieldAsync(
+            new AddFieldCommand(resource.Id, "name", FieldTypes.String, "user"),
+            CancellationToken.None);
+        await service.AddFieldAsync(
+            new AddFieldCommand(resource.Id, "meta", FieldTypes.Object, "user"),
+            CancellationToken.None);
+        await service.AddFieldAsync(
+            new AddFieldCommand(resource.Id, "locale", FieldTypes.String, "meta"),
+            CancellationToken.None);
+
+        await service.UpdateFieldsAsync(
+            new UpdateFieldsCommand(
+                resource.Id,
+                new[]
+                {
+                    new UpdateFieldItem("user", FieldTypes.String, null),
+                    new UpdateFieldItem("name", FieldTypes.String, "user"),
+                    new UpdateFieldItem("meta", FieldTypes.Object, "user"),
+                    new UpdateFieldItem("locale", FieldTypes.String, "meta"),
+                }),
+            CancellationToken.None);
+
+        var storedResource = (await repository.GetAllAsync(CancellationToken.None)).Single();
+        var field = Assert.Single(storedResource.Definition.Fields);
+        Assert.Equal("user", field.Name);
+        Assert.Equal(FieldTypes.String, field.FieldType);
+        Assert.Null(field.ParentName);
+    }
+
+    [Fact]
     public async Task should_reject_duplicate_field_names()
     {
         var repository = new InMemoryResourceDefinitionRepository();

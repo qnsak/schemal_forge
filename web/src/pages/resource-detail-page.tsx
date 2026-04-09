@@ -4,11 +4,11 @@ import { useMutation } from "@tanstack/react-query"
 
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
-  useAddFieldMutation,
   useAddTableRecordMutation,
   useAdminResourceDetailQuery,
   useAdminResourcesQuery,
   useSaveResponseMutation,
+  useUpdateFieldsMutation,
 } from "@/hooks/use-admin-resources"
 import { ApiError, previewMockResponse, type ResponseShape } from "@/lib/api/admin-resources"
 import { cn } from "@/lib/utils"
@@ -382,24 +382,6 @@ function toEditableConfiguredRows(rows: ConfiguredFieldRow[]): EditableConfigure
   }))
 }
 
-function collectObjectFieldNames(value: Record<string, unknown>): string[] {
-  const names = new Set<string>()
-
-  function walk(node: Record<string, unknown>) {
-    for (const [name, rawValue] of Object.entries(node)) {
-      if (!isRecordLike(rawValue)) {
-        continue
-      }
-
-      names.add(name)
-      walk(rawValue)
-    }
-  }
-
-  walk(value)
-  return [...names]
-}
-
 function parsePrimitiveValue(value: string): string | number | boolean {
   const trimmed = value.trim()
 
@@ -459,21 +441,14 @@ export function ResourceDetailPage() {
 
   const resourcesQuery = useAdminResourcesQuery()
   const resourceDetailQuery = useAdminResourceDetailQuery(resourceId)
-  const addFieldMutation = useAddFieldMutation()
+  const updateFieldsMutation = useUpdateFieldsMutation()
   const addTableRecordMutation = useAddTableRecordMutation()
   const saveResponseMutation = useSaveResponseMutation()
   const previewMutation = useMutation({
     mutationFn: previewMockResponse,
   })
 
-  const [fieldRows, setFieldRows] = useState<EditableFieldRow[]>([
-    {
-      id: "field-row-1",
-      name: "",
-      fieldType: "string",
-      parentName: "",
-    },
-  ])
+  const [fieldRows, setFieldRows] = useState<EditableFieldRow[]>([])
   const [fieldError, setFieldError] = useState<string | null>(null)
   const [responseRoutePath, setResponseRoutePath] = useState("")
   const [responseShape, setResponseShape] = useState<ResponseShape>("single")
@@ -502,14 +477,6 @@ export function ResourceDetailPage() {
   const firstRecord = resourceDetailQuery.data?.records[0]
   const existingFields = resourceDetailQuery.data?.fields ?? []
   const configuredFieldRows = isRecordLike(firstRecord) ? buildConfiguredFieldRows(firstRecord) : []
-  const existingObjectFieldNames = Array.from(
-    new Set([
-      ...existingFields
-        .filter((field) => field.fieldType === "object")
-        .map((field) => field.name),
-      ...(isRecordLike(firstRecord) ? collectObjectFieldNames(firstRecord) : []),
-    ]),
-  )
   const existingFieldNames = existingFields.map((field) => field.name)
   const normalizedResponseRoutePath = selectedResource?.routePath
   const currentResponseVersion =
@@ -520,12 +487,6 @@ export function ResourceDetailPage() {
     (rule) =>
       rule.httpMethod === "GET" &&
       rule.routePath === normalizedResponseRoutePath,
-  )
-  const parentFieldOptions = Array.from(
-    new Set([
-      ...existingObjectFieldNames,
-      ...fieldRows.filter((row) => row.fieldType === "object").map((row) => row.name.trim()).filter(Boolean),
-    ]),
   )
   const configuredRowsSeed = JSON.stringify(configuredFieldRows)
   const savedResponseRuleSeed = JSON.stringify(savedResponseRule ?? null)
@@ -559,6 +520,29 @@ export function ResourceDetailPage() {
     setResponseTemplateDirty(false)
     setLastSavedAt(null)
   }, [selectedResource?.id])
+
+  useEffect(() => {
+    if (existingFields.length === 0) {
+      setFieldRows([
+        {
+          id: `field-row-${Date.now()}`,
+          name: "",
+          fieldType: "string",
+          parentName: "",
+        },
+      ])
+      return
+    }
+
+    setFieldRows(
+      existingFields.map((field, index) => ({
+        id: `field-row-existing-${index}-${field.name}`,
+        name: field.name,
+        fieldType: (field.fieldType as FieldType) ?? "string",
+        parentName: field.parentName ?? "",
+      })),
+    )
+  }, [JSON.stringify(existingFields)])
 
   useEffect(() => {
     setEditableConfiguredRows(toEditableConfiguredRows(configuredFieldRows))
@@ -661,16 +645,68 @@ export function ResourceDetailPage() {
     key: K,
     value: EditableFieldRow[K],
   ) {
-    setFieldRows((prev) =>
-      prev.map((row) =>
+    setFieldRows((prev) => {
+      const nextRows = prev.map((row) =>
         row.id === id
           ? {
               ...row,
               [key]: value,
             }
           : row,
-      ),
-    )
+      )
+
+      if (key !== "fieldType" || value === "object") {
+        return nextRows
+      }
+
+      const updatedRow = nextRows.find((row) => row.id === id)
+      const updatedName = updatedRow?.name.trim()
+
+      if (!updatedName) {
+        return nextRows
+      }
+
+      const rowsByName = new Map(
+        nextRows
+          .map((row) => [row.name.trim().toLowerCase(), row] as const)
+          .filter(([name]) => name.length > 0),
+      )
+      const removedNames = new Set<string>([updatedName.toLowerCase()])
+      let changed = true
+
+      while (changed) {
+        changed = false
+        for (const row of nextRows) {
+          const rowName = row.name.trim()
+          const rowNameLower = rowName.toLowerCase()
+
+          if (!rowName || removedNames.has(rowNameLower)) {
+            continue
+          }
+
+          const parentLower = row.parentName.trim().toLowerCase()
+          if (!parentLower || !removedNames.has(parentLower)) {
+            continue
+          }
+
+          const parent = rowsByName.get(parentLower)
+          if (!parent || parent.id === id) {
+            removedNames.add(rowNameLower)
+            changed = true
+          }
+        }
+      }
+
+      return nextRows.filter((row) => {
+        const rowName = row.name.trim()
+        if (!rowName) {
+          return true
+        }
+
+        const rowNameLower = rowName.toLowerCase()
+        return row.id === id || !removedNames.has(rowNameLower)
+      })
+    })
   }
 
   function addEmptyFieldRow() {
@@ -710,16 +746,16 @@ export function ResourceDetailPage() {
       parentName: row.parentName.trim(),
     }))
 
-    const rowsToCreate = normalizedRows.filter((row) => row.name.length > 0)
+    const rowsToSave = normalizedRows.filter((row) => row.name.length > 0)
 
-    if (rowsToCreate.length === 0) {
-      setFieldError("Add at least one new field name.")
+    if (rowsToSave.length === 0) {
+      setFieldError("Add at least one field.")
       return
     }
 
-    const duplicateInRequest = rowsToCreate.some(
+    const duplicateInRequest = rowsToSave.some(
       (row, index) =>
-        rowsToCreate.findIndex(
+        rowsToSave.findIndex(
           (candidate) => candidate.name.toLowerCase() === row.name.toLowerCase(),
         ) !== index,
     )
@@ -729,43 +765,25 @@ export function ResourceDetailPage() {
       return
     }
 
-    const existingFieldNameSet = new Set(existingFieldNames.map((name) => name.toLowerCase()))
-    const duplicateExisting = rowsToCreate.some((row) => existingFieldNameSet.has(row.name.toLowerCase()))
-
-    if (duplicateExisting) {
-      setFieldError("Some field names already exist. Please rename duplicated rows.")
-      return
-    }
-
     const objectFieldNames = new Set(
-      rowsToCreate.filter((row) => row.fieldType === "object").map((row) => row.name),
+      rowsToSave.filter((row) => row.fieldType === "object").map((row) => row.name),
     )
-    const availableParentSet = new Set([...existingObjectFieldNames, ...objectFieldNames])
-
-    if (rowsToCreate.some((row) => row.parentName && !availableParentSet.has(row.parentName))) {
+    if (rowsToSave.some((row) => row.parentName && !objectFieldNames.has(row.parentName))) {
       setFieldError("Parent field must be an object-type field.")
       return
     }
 
     try {
-      for (const row of rowsToCreate) {
-        await addFieldMutation.mutateAsync({
-          resourceId: selectedResource.id,
+      await updateFieldsMutation.mutateAsync({
+        resourceId: selectedResource.id,
+        fields: rowsToSave.map((row) => ({
           name: row.name,
           fieldType: row.fieldType,
           parentName: row.parentName || undefined,
-        })
-      }
+        })),
+      })
 
-      pushActivity("field", `Added ${rowsToCreate.length} field(s) from table`)
-      setFieldRows([
-        {
-          id: `field-row-${Date.now()}`,
-          name: "",
-          fieldType: "string",
-          parentName: "",
-        },
-      ])
+      pushActivity("field", `Saved ${rowsToSave.length} field(s)`)
 
     } catch (error) {
       if (error instanceof ApiError) {
@@ -773,7 +791,7 @@ export function ResourceDetailPage() {
         return
       }
 
-      setFieldError("Could not add field. Please retry.")
+      setFieldError("Could not save fields. Please retry.")
     }
   }
 
@@ -1333,14 +1351,6 @@ export function ResourceDetailPage() {
                 </tr>
               </thead>
               <tbody>
-                {existingFields.map((field) => (
-                  <tr key={`existing-${field.name}`} className="border-t border-border align-top bg-muted/20">
-                    <td className="px-4 py-3 text-foreground">{field.name}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{field.fieldType}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{field.parentName || "-"}</td>
-                    <td className="px-4 py-3 text-muted-foreground">Existing</td>
-                  </tr>
-                ))}
                 {fieldRows.map((row) => (
                   <tr key={row.id} className="border-t border-border align-top">
                     <td className="px-4 py-3">
@@ -1373,11 +1383,16 @@ export function ResourceDetailPage() {
                         className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                       >
                         <option value="">No parent</option>
-                        {parentFieldOptions.map((option) => (
+                        {fieldRows
+                          .filter((candidate) => candidate.id !== row.id)
+                          .filter((candidate) => candidate.fieldType === "object")
+                          .map((candidate) => candidate.name.trim())
+                          .filter(Boolean)
+                          .map((option) => (
                           <option key={option} value={option}>
                             {option}
                           </option>
-                        ))}
+                          ))}
                       </select>
                     </td>
                     <td className="px-4 py-3">
@@ -1398,8 +1413,8 @@ export function ResourceDetailPage() {
           </div>
           <InlineError message={fieldError} />
           <div className="flex justify-end">
-            <Button type="submit" disabled={addFieldMutation.isPending}>
-              {addFieldMutation.isPending ? "Adding..." : "Add Fields"}
+            <Button type="submit" disabled={updateFieldsMutation.isPending}>
+              {updateFieldsMutation.isPending ? "Saving..." : "Save Fields"}
             </Button>
           </div>
         </form>

@@ -60,6 +60,39 @@ public sealed class ResourceDefinition
             ResponseRules);
     }
 
+    public ResourceDefinition UpdateFields(IReadOnlyCollection<FieldDefinition> fields)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+
+        var nextFields = fields.ToArray();
+        EnsureNoDuplicateFieldNames(nextFields);
+
+        var previousObjectFieldNames = Fields
+            .Where(field => string.Equals(field.FieldType, FieldTypes.Object, StringComparison.Ordinal))
+            .Select(field => field.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var nextByName = nextFields.ToDictionary(field => field.Name, StringComparer.OrdinalIgnoreCase);
+
+        var demotedOrRemovedObjectNames = previousObjectFieldNames
+            .Where(previousObjectName =>
+                !nextByName.TryGetValue(previousObjectName, out var nextField) ||
+                !string.Equals(nextField.FieldType, FieldTypes.Object, StringComparison.Ordinal))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var prunedFields = nextFields
+            .Where(field => !IsDescendantOf(field, demotedOrRemovedObjectNames, nextByName))
+            .ToArray();
+
+        EnsureParentFieldsAreValid(prunedFields);
+
+        return new ResourceDefinition(
+            RoutePath,
+            prunedFields,
+            Records,
+            ResponseRules);
+    }
+
     public ResourceDefinition AddRecord(RecordEntry record)
     {
         ArgumentNullException.ThrowIfNull(record);
@@ -109,5 +142,72 @@ public sealed class ResourceDefinition
         var trimmed = routePath.Trim();
 
         return trimmed.StartsWith("/", StringComparison.Ordinal) ? trimmed : $"/{trimmed}";
+    }
+
+    private static void EnsureNoDuplicateFieldNames(IReadOnlyCollection<FieldDefinition> fields)
+    {
+        var duplicateFieldName = fields
+            .GroupBy(field => field.Name, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(group => group.Count() > 1)?
+            .Key;
+
+        if (!string.IsNullOrWhiteSpace(duplicateFieldName))
+        {
+            throw new InvalidOperationException($"Field '{duplicateFieldName}' already exists.");
+        }
+    }
+
+    private static void EnsureParentFieldsAreValid(IReadOnlyCollection<FieldDefinition> fields)
+    {
+        var fieldsByName = fields.ToDictionary(field => field.Name, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var field in fields)
+        {
+            if (field.ParentName is null)
+            {
+                continue;
+            }
+
+            if (!fieldsByName.TryGetValue(field.ParentName, out var parentField))
+            {
+                throw new InvalidOperationException($"Parent field '{field.ParentName}' was not found.");
+            }
+
+            if (!string.Equals(parentField.FieldType, FieldTypes.Object, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Parent field must be an object-type field.");
+            }
+        }
+    }
+
+    private static bool IsDescendantOf(
+        FieldDefinition field,
+        IReadOnlySet<string> blockedParentNames,
+        IReadOnlyDictionary<string, FieldDefinition> fieldsByName)
+    {
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var currentParentName = field.ParentName;
+
+        while (!string.IsNullOrWhiteSpace(currentParentName))
+        {
+            if (blockedParentNames.Contains(currentParentName))
+            {
+                return true;
+            }
+
+            if (!visited.Add(currentParentName))
+            {
+                return false;
+            }
+
+            if (!fieldsByName.TryGetValue(currentParentName, out var parentField))
+            {
+                return false;
+            }
+
+            currentParentName = parentField.ParentName;
+        }
+
+        return false;
     }
 }

@@ -6,13 +6,13 @@ import type { ComponentProps } from "react"
 import { ResourceDetailPage } from "@/pages/resource-detail-page"
 
 const {
-  addFieldMutateAsync,
+  updateFieldsMutateAsync,
   addTableRecordMutateAsync,
   saveResponseMutateAsync,
   previewMockResponse,
   resourceDetailData,
 } = vi.hoisted(() => ({
-  addFieldMutateAsync: vi.fn(),
+  updateFieldsMutateAsync: vi.fn(),
   addTableRecordMutateAsync: vi.fn(),
   saveResponseMutateAsync: vi.fn(),
   previewMockResponse: vi.fn(),
@@ -76,8 +76,8 @@ vi.mock("@/hooks/use-admin-resources", () => ({
     isError: false,
     data: resourceDetailData,
   }),
-  useAddFieldMutation: () => ({
-    mutateAsync: addFieldMutateAsync,
+  useUpdateFieldsMutation: () => ({
+    mutateAsync: updateFieldsMutateAsync,
     isPending: false,
   }),
   useAddTableRecordMutation: () => ({
@@ -101,6 +101,8 @@ vi.mock("@/lib/api/admin-resources", async (importOriginal) => {
 describe("ResourceDetailPage", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    resourceDetailData.fields = [{ name: "user", fieldType: "object", parentName: null }]
+    resourceDetailData.records = [{ user: { name: "Tom", no: "001" } }]
     resourceDetailData.rules = [
       {
         httpMethod: "GET",
@@ -148,9 +150,9 @@ describe("ResourceDetailPage", () => {
     expect(await screen.findByText("HTTP status:")).toBeInTheDocument()
   })
 
-  it("submits add field rows from table mode", async () => {
+  it("submits managed fields as a full schema", async () => {
     const queryClient = new QueryClient()
-    addFieldMutateAsync.mockResolvedValue({})
+    updateFieldsMutateAsync.mockResolvedValue({})
 
     render(
       <QueryClientProvider client={queryClient}>
@@ -158,29 +160,57 @@ describe("ResourceDetailPage", () => {
       </QueryClientProvider>,
     )
 
-    fireEvent.change(screen.getByPlaceholderText("field name (for example: user)"), {
-      target: { value: "title" },
-    })
     fireEvent.click(screen.getAllByRole("button", { name: "Add Row" })[0])
     fireEvent.change(screen.getAllByPlaceholderText("field name (for example: user)")[1], {
       target: { value: "status" },
     })
 
-    fireEvent.click(screen.getByRole("button", { name: "Add Fields" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save Fields" }))
 
     await waitFor(() => {
-      expect(addFieldMutateAsync).toHaveBeenNthCalledWith(1, {
+      expect(updateFieldsMutateAsync).toHaveBeenCalledWith({
         resourceId: "resource-hello",
-        name: "title",
-        fieldType: "string",
-        parentName: undefined,
+        fields: [
+          {
+            name: "user",
+            fieldType: "object",
+            parentName: undefined,
+          },
+          {
+            name: "status",
+            fieldType: "string",
+            parentName: undefined,
+          },
+        ],
       })
-      expect(addFieldMutateAsync).toHaveBeenNthCalledWith(2, {
-        resourceId: "resource-hello",
-        name: "status",
-        fieldType: "string",
-        parentName: undefined,
-      })
+    })
+  })
+
+  it("removes descendant rows when object field type is changed to string", async () => {
+    const queryClient = new QueryClient()
+
+    resourceDetailData.fields = [
+      { name: "user", fieldType: "object", parentName: null },
+      { name: "name", fieldType: "string", parentName: "user" },
+      { name: "no", fieldType: "string", parentName: "user" },
+    ]
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    expect(screen.getByDisplayValue("name")).toBeInTheDocument()
+    expect(screen.getByDisplayValue("no")).toBeInTheDocument()
+
+    fireEvent.change(screen.getByDisplayValue("object"), {
+      target: { value: "string" },
+    })
+
+    await waitFor(() => {
+      expect(screen.queryByDisplayValue("name")).not.toBeInTheDocument()
+      expect(screen.queryByDisplayValue("no")).not.toBeInTheDocument()
     })
   })
 

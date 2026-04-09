@@ -78,6 +78,38 @@ app.MapPost("/admin/api/resources/{id}/fields", async (
     }
 });
 
+app.MapPut("/admin/api/resources/{id}/fields", async (
+    string id,
+    UpdateFieldsRequest request,
+    ResourceAdminService resourceAdminService,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var resource = await resourceAdminService.UpdateFieldsAsync(
+            new UpdateFieldsCommand(
+                id,
+                request.Fields
+                    .Select(field => new UpdateFieldItem(field.Name, field.FieldType, field.ParentName))
+                    .ToArray()),
+            cancellationToken);
+
+        return Results.Ok(resource);
+    }
+    catch (KeyNotFoundException)
+    {
+        return Results.NotFound();
+    }
+    catch (ArgumentException exception)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+    catch (InvalidOperationException exception)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+});
+
 app.MapPost("/admin/api/resources/{id}/records", async (
     string id,
     AddRecordRequest request,
@@ -246,6 +278,11 @@ public partial class Program;
 
 internal sealed record CreateResourceRequest(string RoutePath);
 internal sealed record AddFieldRequest(
+    string Name,
+    string FieldType = "string",
+    string? ParentName = null);
+internal sealed record UpdateFieldsRequest(IReadOnlyCollection<UpdateFieldRequest> Fields);
+internal sealed record UpdateFieldRequest(
     string Name,
     string FieldType = "string",
     string? ParentName = null);

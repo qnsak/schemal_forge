@@ -54,6 +54,26 @@ public sealed class ResourceAdminService
         return Map(updatedResource);
     }
 
+    public async Task<ResourceListItem> UpdateFieldsAsync(UpdateFieldsCommand command, CancellationToken cancellationToken)
+    {
+        var resource = await _repository.GetByIdAsync(command.ResourceId, cancellationToken);
+
+        if (resource is null)
+        {
+            throw new KeyNotFoundException($"Resource '{command.ResourceId}' was not found.");
+        }
+
+        var updatedDefinition = resource.Definition.UpdateFields(
+            command.Fields
+                .Select(field => new FieldDefinition(field.Name, field.FieldType, field.ParentName))
+                .ToArray());
+        var updatedResource = await _repository.UpdateAsync(
+            resource with { Definition = updatedDefinition },
+            cancellationToken);
+
+        return Map(updatedResource);
+    }
+
     public async Task<ResourceListItem> AddRecordAsync(AddRecordCommand command, CancellationToken cancellationToken)
     {
         var resource = await _repository.GetByIdAsync(command.ResourceId, cancellationToken);

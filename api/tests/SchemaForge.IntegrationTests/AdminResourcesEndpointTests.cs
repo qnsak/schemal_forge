@@ -309,6 +309,87 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
     }
 
     [Fact]
+    public async Task put_fields_should_remove_descendants_when_object_field_becomes_non_object()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "/profiles",
+        });
+
+        await using var createStream = await createResponse.Content.ReadAsStreamAsync();
+        using var createDocument = await JsonDocument.ParseAsync(createStream);
+        var resourceId = createDocument.RootElement.GetProperty("id").GetString();
+
+        await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/fields", new
+        {
+            name = "user",
+            fieldType = "object",
+        });
+        await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/fields", new
+        {
+            name = "name",
+            fieldType = "string",
+            parentName = "user",
+        });
+        await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/fields", new
+        {
+            name = "meta",
+            fieldType = "object",
+            parentName = "user",
+        });
+        await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/fields", new
+        {
+            name = "locale",
+            fieldType = "string",
+            parentName = "meta",
+        });
+
+        var updateResponse = await _client.PutAsJsonAsync($"/admin/api/resources/{resourceId}/fields", new
+        {
+            fields = new[]
+            {
+                new
+                {
+                    name = "user",
+                    fieldType = "string",
+                    parentName = (string?)null,
+                },
+                new
+                {
+                    name = "name",
+                    fieldType = "string",
+                    parentName = (string?)"user",
+                },
+                new
+                {
+                    name = "meta",
+                    fieldType = "object",
+                    parentName = (string?)"user",
+                },
+                new
+                {
+                    name = "locale",
+                    fieldType = "string",
+                    parentName = (string?)"meta",
+                },
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+
+        var detailResponse = await _client.GetAsync($"/admin/api/resources/{resourceId}");
+        Assert.Equal(HttpStatusCode.OK, detailResponse.StatusCode);
+        await using var detailStream = await detailResponse.Content.ReadAsStreamAsync();
+        using var detailDocument = await JsonDocument.ParseAsync(detailStream);
+        var fields = detailDocument.RootElement.GetProperty("fields");
+
+        Assert.Equal(1, fields.GetArrayLength());
+        Assert.Equal("user", fields[0].GetProperty("name").GetString());
+        Assert.Equal("string", fields[0].GetProperty("fieldType").GetString());
+        Assert.Equal(JsonValueKind.Null, fields[0].GetProperty("parentName").ValueKind);
+    }
+
+    [Fact]
     public async Task post_records_should_persist_record()
     {
         var resourceId = await CreateResourceWithFieldAsync("/articles", "title");

@@ -132,6 +132,31 @@ export async function addAdminResourceField(
   return (await response.json()) as AdminResource
 }
 
+export async function updateAdminResourceFields(
+  resourceId: string,
+  payload: {
+    fields: Array<{
+      name: string
+      fieldType?: string
+      parentName?: string
+    }>
+  },
+): Promise<AdminResource> {
+  const response = await fetch(`/admin/api/resources/${resourceId}/fields`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  })
+
+  if (!response.ok) {
+    throw await parseError(response)
+  }
+
+  return (await response.json()) as AdminResource
+}
+
 export async function addAdminResourceRecord(
   resourceId: string,
   values: Record<string, string>,

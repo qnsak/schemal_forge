@@ -7,6 +7,7 @@ import {
   getAdminResourceDetail,
   listAdminResources,
   saveAdminResourceResponse,
+  updateAdminResourceFields,
   type AdminResourceDetail,
   type ResponseShape,
   type TableRecordRowPayload,
@@ -61,6 +62,29 @@ export function useAddFieldMutation() {
       parentName?: string
     }) =>
       addAdminResourceField(resourceId, { name, fieldType, parentName }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: adminResourcesQueryKey })
+      await queryClient.invalidateQueries({ queryKey: adminResourceDetailQueryKeyPrefix })
+    },
+  })
+}
+
+export function useUpdateFieldsMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({
+      resourceId,
+      fields,
+    }: {
+      resourceId: string
+      fields: Array<{
+        name: string
+        fieldType?: string
+        parentName?: string
+      }>
+    }) =>
+      updateAdminResourceFields(resourceId, { fields }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: adminResourcesQueryKey })
       await queryClient.invalidateQueries({ queryKey: adminResourceDetailQueryKeyPrefix })

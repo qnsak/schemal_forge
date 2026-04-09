@@ -32,4 +32,40 @@ public sealed class ResourceDefinitionTests
 
         Assert.Throws<InvalidOperationException>(action);
     }
+
+    [Fact]
+    public void should_remove_descendant_fields_when_object_field_is_downgraded()
+    {
+        var definition = new ResourceDefinition(
+            "/profiles",
+            new[]
+            {
+                new FieldDefinition("user", FieldTypes.Object),
+                new FieldDefinition("name", FieldTypes.String, "user"),
+                new FieldDefinition("meta", FieldTypes.Object, "user"),
+                new FieldDefinition("locale", FieldTypes.String, "meta"),
+                new FieldDefinition("title", FieldTypes.String),
+            },
+            Array.Empty<RecordEntry>(),
+            Array.Empty<ResponseRule>());
+
+        var updated = definition.UpdateFields(new[]
+        {
+            new FieldDefinition("user", FieldTypes.String),
+            new FieldDefinition("name", FieldTypes.String, "user"),
+            new FieldDefinition("meta", FieldTypes.Object, "user"),
+            new FieldDefinition("locale", FieldTypes.String, "meta"),
+            new FieldDefinition("title", FieldTypes.String),
+        });
+
+        Assert.Collection(
+            updated.Fields.OrderBy(field => field.Name),
+            field => Assert.Equal("title", field.Name),
+            field =>
+            {
+                Assert.Equal("user", field.Name);
+                Assert.Equal(FieldTypes.String, field.FieldType);
+                Assert.Null(field.ParentName);
+            });
+    }
 }
