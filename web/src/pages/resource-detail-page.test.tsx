@@ -19,7 +19,7 @@ const {
   resourceDetailData: {
     id: "resource-hello",
     routePath: "/hello",
-    fields: [{ name: "user" }],
+    fields: [{ name: "user", fieldType: "object", parentName: null }],
     records: [{ user: { name: "Tom", no: "001" } }],
     rules: [
       {
@@ -34,7 +34,7 @@ const {
   } as {
     id: string
     routePath: string
-    fields: Array<{ name: string }>
+    fields: Array<{ name: string; fieldType: string; parentName?: string | null }>
     records: Array<Record<string, unknown>>
     rules: Array<{
       httpMethod: string
@@ -172,10 +172,14 @@ describe("ResourceDetailPage", () => {
       expect(addFieldMutateAsync).toHaveBeenNthCalledWith(1, {
         resourceId: "resource-hello",
         name: "title",
+        fieldType: "string",
+        parentName: undefined,
       })
       expect(addFieldMutateAsync).toHaveBeenNthCalledWith(2, {
         resourceId: "resource-hello",
         name: "status",
+        fieldType: "string",
+        parentName: undefined,
       })
     })
   })
@@ -192,6 +196,7 @@ describe("ResourceDetailPage", () => {
     expect(screen.getByText("Configured Response Fields")).toBeInTheDocument()
     expect(screen.getAllByText("Field Name").length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText("Parent Field").length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText("object").length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText("Default Value")).toBeInTheDocument()
     expect(screen.getByText("name")).toBeInTheDocument()
     expect(screen.getByText("no")).toBeInTheDocument()

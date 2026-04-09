@@ -49,8 +49,18 @@ export function useAddFieldMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ resourceId, name }: { resourceId: string; name: string }) =>
-      addAdminResourceField(resourceId, name),
+    mutationFn: ({
+      resourceId,
+      name,
+      fieldType,
+      parentName,
+    }: {
+      resourceId: string
+      name: string
+      fieldType?: string
+      parentName?: string
+    }) =>
+      addAdminResourceField(resourceId, { name, fieldType, parentName }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: adminResourcesQueryKey })
       await queryClient.invalidateQueries({ queryKey: adminResourceDetailQueryKeyPrefix })

@@ -500,9 +500,17 @@ export function ResourceDetailPage() {
   const resources = resourcesQuery.data ?? []
   const selectedResource = resources.find((resource) => resource.id === resourceId) ?? null
   const firstRecord = resourceDetailQuery.data?.records[0]
+  const existingFields = resourceDetailQuery.data?.fields ?? []
   const configuredFieldRows = isRecordLike(firstRecord) ? buildConfiguredFieldRows(firstRecord) : []
-  const existingObjectFieldNames = isRecordLike(firstRecord) ? collectObjectFieldNames(firstRecord) : []
-  const existingFieldNames = (resourceDetailQuery.data?.fields ?? []).map((field) => field.name)
+  const existingObjectFieldNames = Array.from(
+    new Set([
+      ...existingFields
+        .filter((field) => field.fieldType === "object")
+        .map((field) => field.name),
+      ...(isRecordLike(firstRecord) ? collectObjectFieldNames(firstRecord) : []),
+    ]),
+  )
+  const existingFieldNames = existingFields.map((field) => field.name)
   const normalizedResponseRoutePath = selectedResource?.routePath
   const currentResponseVersion =
     (resourceDetailQuery.data?.rules ?? []).find(
@@ -744,6 +752,8 @@ export function ResourceDetailPage() {
         await addFieldMutation.mutateAsync({
           resourceId: selectedResource.id,
           name: row.name,
+          fieldType: row.fieldType,
+          parentName: row.parentName || undefined,
         })
       }
 
@@ -1323,11 +1333,11 @@ export function ResourceDetailPage() {
                 </tr>
               </thead>
               <tbody>
-                {existingFieldNames.map((name) => (
-                  <tr key={`existing-${name}`} className="border-t border-border align-top bg-muted/20">
-                    <td className="px-4 py-3 text-foreground">{name}</td>
-                    <td className="px-4 py-3 text-muted-foreground">-</td>
-                    <td className="px-4 py-3 text-muted-foreground">-</td>
+                {existingFields.map((field) => (
+                  <tr key={`existing-${field.name}`} className="border-t border-border align-top bg-muted/20">
+                    <td className="px-4 py-3 text-foreground">{field.name}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{field.fieldType}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{field.parentName || "-"}</td>
                     <td className="px-4 py-3 text-muted-foreground">Existing</td>
                   </tr>
                 ))}

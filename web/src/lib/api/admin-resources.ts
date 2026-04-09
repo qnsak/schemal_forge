@@ -8,6 +8,8 @@ export interface AdminResource {
 
 export interface AdminResourceDetailField {
   name: string
+  fieldType: string
+  parentName?: string | null
 }
 
 export interface AdminResourceDetailRule {
@@ -107,13 +109,20 @@ export async function getAdminResourceDetail(resourceId: string): Promise<AdminR
   return (await response.json()) as AdminResourceDetail
 }
 
-export async function addAdminResourceField(resourceId: string, name: string): Promise<AdminResource> {
+export async function addAdminResourceField(
+  resourceId: string,
+  payload: {
+    name: string
+    fieldType?: string
+    parentName?: string
+  },
+): Promise<AdminResource> {
   const response = await fetch(`/admin/api/resources/${resourceId}/fields`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify(payload),
   })
 
   if (!response.ok) {
