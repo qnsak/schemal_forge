@@ -344,6 +344,7 @@ export function ResourceDetailPage() {
   const [responseTemplateText, setResponseTemplateText] = useState("")
   const [casePreviewQuery, setCasePreviewQuery] = useState("")
   const [responseError, setResponseError] = useState<string | null>(null)
+  const [caseValidationErrors, setCaseValidationErrors] = useState<Record<string, string>>({})
   const [responseTemplateDirty, setResponseTemplateDirty] = useState(false)
   const [responseCases, setResponseCases] = useState<EditableResponseCase[]>([])
   const [savedResponseSnapshot, setSavedResponseSnapshot] = useState("")
@@ -436,6 +437,7 @@ export function ResourceDetailPage() {
       setResponseTemplateText(templateText)
       setResponseShape(savedResponseRule.responseShape)
       setResponseCases(cases)
+      setCaseValidationErrors({})
       setSavedResponseSnapshot(
         serializeResponseEditorState(
           savedResponseRule.routePath,
@@ -452,6 +454,7 @@ export function ResourceDetailPage() {
     const templateText = JSON.stringify(defaultTemplate, null, 2)
     setResponseTemplateText(templateText)
     setResponseCases([])
+    setCaseValidationErrors({})
     setSavedResponseSnapshot(
       serializeResponseEditorState(responseRoutePath, responseShape, templateText, []),
     )
@@ -696,6 +699,7 @@ export function ResourceDetailPage() {
   }
 
   function addResponseCase() {
+    setCaseValidationErrors({})
     setResponseCases((prev) =>
       reindexResponseCases([
         ...prev,
@@ -711,12 +715,14 @@ export function ResourceDetailPage() {
   }
 
   function removeResponseCase(id: string) {
+    setCaseValidationErrors({})
     setResponseCases((prev) =>
       reindexResponseCases(prev.filter((responseCase) => responseCase.id !== id)),
     )
   }
 
   function moveResponseCase(id: string, direction: "up" | "down") {
+    setCaseValidationErrors({})
     setResponseCases((prev) => {
       const currentIndex = prev.findIndex((responseCase) => responseCase.id === id)
 
@@ -742,6 +748,7 @@ export function ResourceDetailPage() {
     key: K,
     value: EditableResponseCase[K],
   ) {
+    setCaseValidationErrors({})
     setResponseCases((prev) =>
       prev.map((responseCase) =>
         responseCase.id === id
@@ -757,6 +764,7 @@ export function ResourceDetailPage() {
   async function handleSaveResponse(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setResponseError(null)
+    setCaseValidationErrors({})
     setConflictActualVersion(null)
 
     if (!selectedResource) {
@@ -791,33 +799,52 @@ export function ResourceDetailPage() {
       queryValue: string
       responseTemplate: unknown
     }[] = []
+    const nextCaseValidationErrors: Record<string, string> = {}
 
     const normalizedResponseCases = reindexResponseCases(responseCases)
+    const seenConditions = new Set<string>()
 
     for (const responseCase of normalizedResponseCases) {
       const queryKey = responseCase.queryKey.trim()
       const queryValue = responseCase.queryValue.trim()
 
       if (!queryKey || !queryValue) {
+        nextCaseValidationErrors[responseCase.id] = "Both query key and query value are required."
+        setCaseValidationErrors(nextCaseValidationErrors)
         setResponseError("Each response case must include query key and query value.")
         return
       }
+
+      const conditionKey = `${queryKey}\u0000${queryValue}`
+      if (seenConditions.has(conditionKey)) {
+        nextCaseValidationErrors[responseCase.id] = "Duplicate condition. Another case already uses this query key/value."
+        setCaseValidationErrors(nextCaseValidationErrors)
+        setResponseError("Duplicate conditional cases are not allowed.")
+        return
+      }
+      seenConditions.add(conditionKey)
 
       let parsedCaseTemplate: unknown
 
       try {
         parsedCaseTemplate = JSON.parse(responseCase.templateText) as unknown
       } catch {
+        nextCaseValidationErrors[responseCase.id] = "Template JSON is invalid."
+        setCaseValidationErrors(nextCaseValidationErrors)
         setResponseError(`Case ${responseCase.priority} template is not valid JSON.`)
         return
       }
 
       if (responseShape === "single" && !isRecordLike(parsedCaseTemplate)) {
+        nextCaseValidationErrors[responseCase.id] = "Single shape requires object JSON."
+        setCaseValidationErrors(nextCaseValidationErrors)
         setResponseError(`Case ${responseCase.priority} must use object JSON for single shape.`)
         return
       }
 
       if (responseShape === "list" && !Array.isArray(parsedCaseTemplate)) {
+        nextCaseValidationErrors[responseCase.id] = "List shape requires array JSON."
+        setCaseValidationErrors(nextCaseValidationErrors)
         setResponseError(`Case ${responseCase.priority} must use array JSON for list shape.`)
         return
       }
@@ -843,6 +870,7 @@ export function ResourceDetailPage() {
       const nextTemplateText = JSON.stringify(parsedTemplate, null, 2)
       setResponseTemplateText(nextTemplateText)
       setResponseCases(normalizedResponseCases)
+      setCaseValidationErrors({})
       setSavedResponseSnapshot(
         serializeResponseEditorState(
           normalizedRoutePath,
@@ -1116,7 +1144,15 @@ export function ResourceDetailPage() {
               ) : (
                 <div className="space-y-3">
                   {responseCases.map((responseCase, index) => (
-                    <div key={responseCase.id} className="rounded-md border border-border p-3">
+                    <div
+                      key={responseCase.id}
+                      className={cn(
+                        "rounded-md border p-3",
+                        caseValidationErrors[responseCase.id]
+                          ? "border-destructive/50 bg-destructive/5"
+                          : "border-border",
+                      )}
+                    >
                       <div className="grid gap-2 md:grid-cols-4">
                         <div className="flex h-10 items-center rounded-md border border-border bg-muted px-3 text-sm text-muted-foreground">
                           Priority {responseCase.priority}
@@ -1180,6 +1216,14 @@ export function ResourceDetailPage() {
                         }
                         className="mt-2 min-h-28 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                       />
+                      {caseValidationErrors[responseCase.id] ? (
+                        <p
+                          className="mt-2 text-xs text-destructive"
+                          aria-label={`case error ${responseCase.id}`}
+                        >
+                          {caseValidationErrors[responseCase.id]}
+                        </p>
+                      ) : null}
                     </div>
                   ))}
                 </div>
