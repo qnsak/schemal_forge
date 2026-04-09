@@ -103,6 +103,23 @@ vi.mock("@/lib/api/admin-resources", async (importOriginal) => {
 })
 
 describe("ResourceDetailPage", () => {
+  function defineQueryKeys(keys: string[]) {
+    if (keys.length === 0) {
+      return
+    }
+
+    fireEvent.change(screen.getByPlaceholderText("query key (for example: status)"), {
+      target: { value: keys[0] },
+    })
+
+    for (let index = 1; index < keys.length; index += 1) {
+      fireEvent.click(screen.getByRole("button", { name: "Add Key" }))
+      fireEvent.change(screen.getAllByPlaceholderText("query key (for example: status)")[index], {
+        target: { value: keys[index] },
+      })
+    }
+  }
+
   beforeEach(() => {
     vi.clearAllMocks()
     resourceDetailData.fields = [{ name: "user", fieldType: "object", parentName: null }]
@@ -317,8 +334,10 @@ describe("ResourceDetailPage", () => {
       </QueryClientProvider>,
     )
 
+    defineQueryKeys(["status"])
+
     fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
-    fireEvent.change(screen.getByPlaceholderText("query key"), {
+    fireEvent.change(screen.getByLabelText(/case query key/), {
       target: { value: "status" },
     })
     fireEvent.change(screen.getByPlaceholderText("query value"), {
@@ -356,10 +375,12 @@ describe("ResourceDetailPage", () => {
       </QueryClientProvider>,
     )
 
+    defineQueryKeys(["status"])
+
     fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
     fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
 
-    const queryKeyInputs = screen.getAllByPlaceholderText("query key")
+    const queryKeyInputs = screen.getAllByLabelText(/case query key/)
     const queryValueInputs = screen.getAllByPlaceholderText("query value")
     const templateInputs = screen.getAllByLabelText(/case template/)
 
@@ -407,8 +428,10 @@ describe("ResourceDetailPage", () => {
       </QueryClientProvider>,
     )
 
+    defineQueryKeys(["status"])
+
     fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
-    fireEvent.change(screen.getByPlaceholderText("query key"), {
+    fireEvent.change(screen.getByLabelText(/case query key/), {
       target: { value: "status" },
     })
     fireEvent.change(screen.getByPlaceholderText("query value"), {
@@ -437,10 +460,12 @@ describe("ResourceDetailPage", () => {
       </QueryClientProvider>,
     )
 
+    defineQueryKeys(["status", "role"])
+
     fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
     fireEvent.click(screen.getByRole("button", { name: "Add Condition" }))
 
-    const queryKeyInputs = screen.getAllByPlaceholderText("query key")
+    const queryKeyInputs = screen.getAllByLabelText(/case query key/)
     const queryValueInputs = screen.getAllByPlaceholderText("query value")
     fireEvent.change(queryKeyInputs[0], { target: { value: "status" } })
     fireEvent.change(queryValueInputs[0], { target: { value: "active" } })
@@ -470,10 +495,12 @@ describe("ResourceDetailPage", () => {
       </QueryClientProvider>,
     )
 
+    defineQueryKeys(["status", "role"])
+
     fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
     fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
 
-    const queryKeyInputs = screen.getAllByPlaceholderText("query key")
+    const queryKeyInputs = screen.getAllByLabelText(/case query key/)
     const queryValueInputs = screen.getAllByPlaceholderText("query value")
     fireEvent.change(queryKeyInputs[0], { target: { value: "status" } })
     fireEvent.change(queryValueInputs[0], { target: { value: "active" } })
@@ -497,8 +524,10 @@ describe("ResourceDetailPage", () => {
       </QueryClientProvider>,
     )
 
+    defineQueryKeys(["status"])
+
     fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
-    fireEvent.change(screen.getByPlaceholderText("query key"), {
+    fireEvent.change(screen.getByLabelText(/case query key/), {
       target: { value: "status" },
     })
     fireEvent.change(screen.getByPlaceholderText("query value"), {
@@ -529,10 +558,12 @@ describe("ResourceDetailPage", () => {
       </QueryClientProvider>,
     )
 
+    defineQueryKeys(["status"])
+
     fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
     fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
 
-    const queryKeyInputs = screen.getAllByPlaceholderText("query key")
+    const queryKeyInputs = screen.getAllByLabelText(/case query key/)
     const queryValueInputs = screen.getAllByPlaceholderText("query value")
     const templateInputs = screen.getAllByLabelText(/case template/)
 
@@ -555,6 +586,36 @@ describe("ResourceDetailPage", () => {
     expect(saveResponseMutateAsync).not.toHaveBeenCalled()
   })
 
+  it("blocks save when required query key is missing in a case", async () => {
+    const queryClient = new QueryClient()
+    saveResponseMutateAsync.mockResolvedValue({})
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    defineQueryKeys(["status", "role"])
+    fireEvent.click(screen.getAllByLabelText(/query key required/)[1])
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+    fireEvent.change(screen.getByLabelText(/case query key/), {
+      target: { value: "status" },
+    })
+    fireEvent.change(screen.getByPlaceholderText("query value"), {
+      target: { value: "active" },
+    })
+    fireEvent.change(screen.getByLabelText(/case template/), {
+      target: { value: '{"name":"Active"}' },
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "Save Response" }))
+
+    expect(await screen.findByText("Every case must include all required query keys.")).toBeInTheDocument()
+    expect(saveResponseMutateAsync).not.toHaveBeenCalled()
+  })
+
   it("copies query example from conditional case row", async () => {
     const queryClient = new QueryClient()
 
@@ -564,8 +625,10 @@ describe("ResourceDetailPage", () => {
       </QueryClientProvider>,
     )
 
+    defineQueryKeys(["user status"])
+
     fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
-    fireEvent.change(screen.getByPlaceholderText("query key"), {
+    fireEvent.change(screen.getByLabelText(/case query key/), {
       target: { value: "user status" },
     })
     fireEvent.change(screen.getByPlaceholderText("query value"), {
@@ -635,7 +698,7 @@ describe("ResourceDetailPage", () => {
       </QueryClientProvider>,
     )
 
-    expect(screen.getByDisplayValue("status")).toBeInTheDocument()
+    expect(screen.getAllByDisplayValue("status").length).toBeGreaterThanOrEqual(1)
     expect(screen.getByDisplayValue("active")).toBeInTheDocument()
   })
 })

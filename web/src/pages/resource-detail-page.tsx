@@ -45,6 +45,12 @@ type EditableResponseCondition = {
   queryValue: string
 }
 
+type EditableQueryKeyDefinition = {
+  id: string
+  key: string
+  required: boolean
+}
+
 type EditableResponseCase = {
   id: string
   priority: number
@@ -263,12 +269,17 @@ function serializeResponseEditorState(
   routePath: string,
   responseShape: ResponseShape,
   templateText: string,
+  queryKeyDefinitions: EditableQueryKeyDefinition[],
   cases: EditableResponseCase[],
 ) {
   return JSON.stringify({
     routePath,
     responseShape,
     templateText,
+    queryKeyDefinitions: queryKeyDefinitions.map((definition) => ({
+      key: definition.key,
+      required: definition.required,
+    })),
     cases: cases.map((responseCase) => ({
       priority: responseCase.priority,
       conditions: responseCase.conditions.map((condition) => ({
@@ -428,10 +439,18 @@ export function ResourceDetailPage() {
   const [fallbackTemplateText, setFallbackTemplateText] = useState("")
   const [casePreviewQuery, setCasePreviewQuery] = useState("")
   const [responseError, setResponseError] = useState<string | null>(null)
+  const [queryKeyError, setQueryKeyError] = useState<string | null>(null)
   const [caseValidationErrors, setCaseValidationErrors] = useState<Record<string, string>>({})
   const [copiedCaseId, setCopiedCaseId] = useState<string | null>(null)
   const [responseTemplateDirty, setResponseTemplateDirty] = useState(false)
   const [responseCases, setResponseCases] = useState<EditableResponseCase[]>([])
+  const [queryKeyDefinitions, setQueryKeyDefinitions] = useState<EditableQueryKeyDefinition[]>([
+    {
+      id: "query-key-1",
+      key: "",
+      required: false,
+    },
+  ])
   const [savedResponseSnapshot, setSavedResponseSnapshot] = useState("")
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null)
   const [conflictActualVersion, setConflictActualVersion] = useState<number | null>(null)
@@ -467,10 +486,18 @@ export function ResourceDetailPage() {
       ? buildTemplateObjectFromConfiguredRows(editableConfiguredRows)
       : buildTemplateObjectFromFieldNames(existingFieldNames)
   const generatedTemplateSeed = JSON.stringify(generatedTemplateObject)
+  const availableQueryKeyOptions = Array.from(
+    new Set(
+      queryKeyDefinitions
+        .map((definition) => definition.key.trim())
+        .filter(Boolean),
+    ),
+  )
   const currentResponseSnapshot = serializeResponseEditorState(
     responseRoutePath,
     responseShape,
     fallbackTemplateText,
+    queryKeyDefinitions,
     responseCases,
   )
   const hasUnsavedResponseChanges =
@@ -542,16 +569,40 @@ export function ResourceDetailPage() {
               : [createEditableResponseCondition(responseCase.queryKey, responseCase.queryValue)],
           templateText: JSON.stringify(responseCase.responseTemplate, null, 2),
         }))
+      const derivedQueryKeyDefinitions = Array.from(
+        new Set(
+          cases
+            .flatMap((responseCase) => responseCase.conditions.map((condition) => condition.queryKey.trim()))
+            .filter(Boolean),
+        ),
+      ).map((key, index) => ({
+        id: `query-key-loaded-${index}-${key}`,
+        key,
+        required: false,
+      }))
+      const nextQueryKeyDefinitions =
+        derivedQueryKeyDefinitions.length > 0
+          ? derivedQueryKeyDefinitions
+          : [
+              {
+                id: "query-key-1",
+                key: "",
+                required: false,
+              },
+            ]
 
       setFallbackTemplateText(templateText)
       setResponseShape(savedResponseRule.responseShape)
       setResponseCases(cases)
+      setQueryKeyDefinitions(nextQueryKeyDefinitions)
+      setQueryKeyError(null)
       setCaseValidationErrors({})
       setSavedResponseSnapshot(
         serializeResponseEditorState(
           savedResponseRule.routePath,
           savedResponseRule.responseShape,
           templateText,
+          nextQueryKeyDefinitions,
           cases,
         ),
       )
@@ -563,9 +614,17 @@ export function ResourceDetailPage() {
     const templateText = JSON.stringify(defaultTemplate, null, 2)
     setFallbackTemplateText(templateText)
     setResponseCases([])
+    setQueryKeyDefinitions([
+      {
+        id: "query-key-1",
+        key: "",
+        required: false,
+      },
+    ])
+    setQueryKeyError(null)
     setCaseValidationErrors({})
     setSavedResponseSnapshot(
-      serializeResponseEditorState(responseRoutePath, responseShape, templateText, []),
+      serializeResponseEditorState(responseRoutePath, responseShape, templateText, [], []),
     )
   }, [
     generatedTemplateSeed,
@@ -851,7 +910,11 @@ export function ResourceDetailPage() {
         {
           id: `response-case-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           priority: prev.length + 1,
-          conditions: [createEditableResponseCondition()],
+          conditions: [
+            createEditableResponseCondition(
+              queryKeyDefinitions.map((definition) => definition.key.trim()).find(Boolean) ?? "",
+            ),
+          ],
           templateText: fallbackTemplateText || "{}",
         },
       ]),
@@ -912,7 +975,12 @@ export function ResourceDetailPage() {
         responseCase.id === caseId
           ? {
               ...responseCase,
-              conditions: [...responseCase.conditions, createEditableResponseCondition()],
+              conditions: [
+                ...responseCase.conditions,
+                createEditableResponseCondition(
+                  queryKeyDefinitions.map((definition) => definition.key.trim()).find(Boolean) ?? "",
+                ),
+              ],
             }
           : responseCase,
       ),
@@ -968,6 +1036,94 @@ export function ResourceDetailPage() {
     )
   }
 
+  function addQueryKeyDefinitionRow() {
+    setQueryKeyError(null)
+    setQueryKeyDefinitions((prev) => [
+      ...prev,
+      {
+        id: `query-key-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        key: "",
+        required: false,
+      },
+    ])
+  }
+
+  function updateQueryKeyDefinition(
+    id: string,
+    key: keyof Omit<EditableQueryKeyDefinition, "id">,
+    value: string | boolean,
+  ) {
+    setQueryKeyError(null)
+    setQueryKeyDefinitions((prev) => {
+      const target = prev.find((definition) => definition.id === id)
+      const previousKey = target?.key.trim() ?? ""
+      const nextDefinitions = prev.map((definition) =>
+        definition.id === id
+          ? {
+              ...definition,
+              [key]: value,
+            }
+          : definition,
+      )
+
+      if (key !== "key") {
+        return nextDefinitions
+      }
+
+      const nextKey = String(value).trim()
+      if (!previousKey || !nextKey || previousKey === nextKey) {
+        return nextDefinitions
+      }
+
+      setResponseCases((existingCases) =>
+        existingCases.map((responseCase) => ({
+          ...responseCase,
+          conditions: responseCase.conditions.map((condition) =>
+            condition.queryKey.trim() === previousKey
+              ? {
+                  ...condition,
+                  queryKey: nextKey,
+                }
+              : condition,
+          ),
+        })),
+      )
+
+      return nextDefinitions
+    })
+  }
+
+  function removeQueryKeyDefinitionRow(id: string) {
+    setQueryKeyError(null)
+    const definition = queryKeyDefinitions.find((item) => item.id === id)
+    const targetKey = definition?.key.trim() ?? ""
+
+    if (targetKey.length > 0) {
+      const isUsed = responseCases.some((responseCase) =>
+        responseCase.conditions.some((condition) => condition.queryKey.trim() === targetKey),
+      )
+
+      if (isUsed) {
+        setQueryKeyError(`Cannot remove key '${targetKey}' because it is used in conditional cases.`)
+        return
+      }
+    }
+
+    setQueryKeyDefinitions((prev) => {
+      if (prev.length === 1) {
+        return [
+          {
+            id: prev[0]?.id ?? "query-key-1",
+            key: "",
+            required: false,
+          },
+        ]
+      }
+
+      return prev.filter((item) => item.id !== id)
+    })
+  }
+
   function formatCaseTemplateJson(caseId: string) {
     setCaseValidationErrors({})
     setResponseCases((prev) =>
@@ -993,6 +1149,7 @@ export function ResourceDetailPage() {
   async function handleSaveResponse(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setResponseError(null)
+    setQueryKeyError(null)
     setCaseValidationErrors({})
     setConflictActualVersion(null)
 
@@ -1021,6 +1178,34 @@ export function ResourceDetailPage() {
       setResponseError("List shape requires an array JSON template.")
       return
     }
+
+    const normalizedQueryKeyDefinitions = queryKeyDefinitions
+      .map((definition) => ({
+        id: definition.id,
+        key: definition.key.trim(),
+        required: definition.required,
+      }))
+      .filter((definition) => definition.key.length > 0)
+
+    const duplicateQueryKey = normalizedQueryKeyDefinitions.find(
+      (definition, index) =>
+        normalizedQueryKeyDefinitions.findIndex(
+          (candidate) => candidate.key.toLowerCase() === definition.key.toLowerCase(),
+        ) !== index,
+    )
+
+    if (duplicateQueryKey) {
+      setQueryKeyError(`Query key '${duplicateQueryKey.key}' is duplicated.`)
+      setResponseError("Duplicate query keys are not allowed.")
+      return
+    }
+
+    const availableQueryKeys = new Set(
+      normalizedQueryKeyDefinitions.map((definition) => definition.key),
+    )
+    const requiredQueryKeys = normalizedQueryKeyDefinitions
+      .filter((definition) => definition.required)
+      .map((definition) => definition.key)
 
     const parsedCases: {
       priority: number
@@ -1054,6 +1239,39 @@ export function ResourceDetailPage() {
         nextCaseValidationErrors[responseCase.id] = "Each condition requires both query key and query value."
         setCaseValidationErrors(nextCaseValidationErrors)
         setResponseError("Each condition requires both query key and query value.")
+        return
+      }
+
+      if (normalizedConditions.some((condition) => !availableQueryKeys.has(condition.queryKey))) {
+        nextCaseValidationErrors[responseCase.id] = "Condition key must be selected from query key definitions."
+        setCaseValidationErrors(nextCaseValidationErrors)
+        setResponseError("Each condition key must come from query key definitions.")
+        return
+      }
+
+      const caseKeys = new Set<string>()
+      for (const condition of normalizedConditions) {
+        const lowered = condition.queryKey.toLowerCase()
+        if (caseKeys.has(lowered)) {
+          nextCaseValidationErrors[responseCase.id] = "Duplicate query key inside the same case is not allowed."
+          setCaseValidationErrors(nextCaseValidationErrors)
+          setResponseError("Duplicate query key inside a case is not allowed.")
+          return
+        }
+        caseKeys.add(lowered)
+      }
+
+      const missingRequiredKey = requiredQueryKeys.find(
+        (requiredKey) =>
+          !normalizedConditions.some(
+            (condition) =>
+              condition.queryKey.toLowerCase() === requiredKey.toLowerCase(),
+          ),
+      )
+      if (missingRequiredKey) {
+        nextCaseValidationErrors[responseCase.id] = `Required key '${missingRequiredKey}' is missing.`
+        setCaseValidationErrors(nextCaseValidationErrors)
+        setResponseError("Every case must include all required query keys.")
         return
       }
 
@@ -1127,12 +1345,14 @@ export function ResourceDetailPage() {
       const nextTemplateText = JSON.stringify(parsedTemplate, null, 2)
       setFallbackTemplateText(nextTemplateText)
       setResponseCases(normalizedResponseCases)
+      setQueryKeyError(null)
       setCaseValidationErrors({})
       setSavedResponseSnapshot(
         serializeResponseEditorState(
           normalizedRoutePath,
           responseShape,
           nextTemplateText,
+          queryKeyDefinitions,
           normalizedResponseCases,
         ),
       )
@@ -1411,6 +1631,67 @@ export function ResourceDetailPage() {
             </div>
             <div className="rounded-md border border-border bg-background p-3">
               <div className="mb-3 flex items-center justify-between">
+                <p className="text-sm font-medium text-foreground">Query Key Definitions</p>
+                <Button type="button" variant="outline" size="sm" onClick={addQueryKeyDefinitionRow}>
+                  Add Key
+                </Button>
+              </div>
+              <div className="overflow-x-auto rounded-md border border-border">
+                <table className="w-full min-w-[560px] border-collapse text-sm">
+                  <thead className="bg-muted/40 text-left">
+                    <tr>
+                      <th className="px-3 py-2 font-medium text-foreground">Key</th>
+                      <th className="px-3 py-2 font-medium text-foreground">Required</th>
+                      <th className="px-3 py-2 font-medium text-foreground">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {queryKeyDefinitions.map((definition) => (
+                      <tr key={definition.id} className="border-t border-border align-top">
+                        <td className="px-3 py-2">
+                          <input
+                            type="text"
+                            value={definition.key}
+                            onChange={(event) =>
+                              updateQueryKeyDefinition(definition.id, "key", event.target.value)
+                            }
+                            placeholder="query key (for example: status)"
+                            aria-label={`query key definition ${definition.id}`}
+                            className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                          />
+                        </td>
+                        <td className="px-3 py-2">
+                          <label className="inline-flex items-center gap-2 text-sm text-foreground">
+                            <input
+                              type="checkbox"
+                              checked={definition.required}
+                              onChange={(event) =>
+                                updateQueryKeyDefinition(definition.id, "required", event.target.checked)
+                              }
+                              aria-label={`query key required ${definition.id}`}
+                            />
+                            Required
+                          </label>
+                        </td>
+                        <td className="px-3 py-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => removeQueryKeyDefinitionRow(definition.id)}
+                          >
+                            Remove
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <InlineError message={queryKeyError} />
+            </div>
+            <div className="rounded-md border border-border bg-background p-3">
+              <div className="mb-3 flex items-center justify-between">
                 <p className="text-sm font-medium text-foreground">Conditional Cases (Query Match)</p>
                 <Button type="button" variant="outline" size="sm" onClick={addResponseCase}>
                   Add Case
@@ -1451,8 +1732,7 @@ export function ResourceDetailPage() {
                               <div className="space-y-2">
                                 {responseCase.conditions.map((condition) => (
                                   <div key={condition.id} className="flex gap-2">
-                                    <input
-                                      type="text"
+                                    <select
                                       value={condition.queryKey}
                                       aria-label={`case query key ${responseCase.id} ${condition.id}`}
                                       onChange={(event) =>
@@ -1463,9 +1743,19 @@ export function ResourceDetailPage() {
                                           event.target.value,
                                         )
                                       }
-                                      placeholder="query key"
-                                      className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                                    />
+                                      className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                    >
+                                      <option value="">Select key</option>
+                                      {availableQueryKeyOptions.map((option) => (
+                                        <option key={option} value={option}>
+                                          {option}
+                                        </option>
+                                      ))}
+                                      {condition.queryKey &&
+                                      !availableQueryKeyOptions.includes(condition.queryKey) ? (
+                                        <option value={condition.queryKey}>{condition.queryKey}</option>
+                                      ) : null}
+                                    </select>
                                     <input
                                       type="text"
                                       value={condition.queryValue}
