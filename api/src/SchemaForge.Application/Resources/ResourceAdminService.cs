@@ -161,7 +161,7 @@ public sealed class ResourceAdminService
             "GET",
             command.RoutePath,
             command.ResponseShape,
-            command.ResponseTemplate,
+            command.FallbackCase.ResponseTemplate,
             command.Cases
                 .Select(responseCase => new ResponseCase(
                     responseCase.Priority,
@@ -217,6 +217,9 @@ public sealed class ResourceAdminService
                 rule.RoutePath,
                 rule.ResponseShape,
                 rule.ResponseTemplate?.Clone(),
+                rule.ResponseTemplate.HasValue
+                    ? new ResourceDetailRuleFallbackCaseItem(rule.ResponseTemplate.Value.Clone())
+                    : null,
                 rule.ResponseCases
                     .Select(responseCase => new ResourceDetailRuleCaseItem(
                         responseCase.Priority,

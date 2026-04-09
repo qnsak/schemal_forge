@@ -27,6 +27,7 @@ const {
         routePath: "/hello",
         responseShape: "single",
         responseTemplate: { user: { name: "Tom", no: 0 } },
+        fallbackCase: { responseTemplate: { user: { name: "Tom", no: 0 } } },
         cases: [],
         version: 1,
       },
@@ -41,6 +42,9 @@ const {
       routePath: string
       responseShape: "single" | "list"
       responseTemplate: unknown
+      fallbackCase?: {
+        responseTemplate: unknown
+      }
       cases: Array<{
         priority: number
         queryKey: string
@@ -109,6 +113,7 @@ describe("ResourceDetailPage", () => {
         routePath: "/hello",
         responseShape: "single",
         responseTemplate: { user: { name: "Tom", no: 0 } },
+        fallbackCase: { responseTemplate: { user: { name: "Tom", no: 0 } } },
         cases: [],
         version: 1,
       },
@@ -282,7 +287,7 @@ describe("ResourceDetailPage", () => {
     fireEvent.change(screen.getByLabelText("Response Shape"), {
       target: { value: "list" },
     })
-    fireEvent.change(screen.getByLabelText("Response Template JSON"), {
+    fireEvent.change(screen.getByLabelText("Fallback Case Template JSON"), {
       target: { value: '[{"name":"","no":0}]' },
     })
 
@@ -293,7 +298,9 @@ describe("ResourceDetailPage", () => {
         resourceId: "resource-hello",
         routePath: "/hello",
         responseShape: "list",
-        responseTemplate: [{ name: "", no: 0 }],
+        fallbackCase: {
+          responseTemplate: [{ name: "", no: 0 }],
+        },
         cases: [],
         expectedVersion: 1,
       })
@@ -446,7 +453,7 @@ describe("ResourceDetailPage", () => {
     fireEvent.change(screen.getByLabelText("case preview query"), {
       target: { value: "status=active" },
     })
-    expect(screen.getByText("Matched case: default response")).toBeInTheDocument()
+    expect(screen.getByText("Matched case: fallback case")).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText("case preview query"), {
       target: { value: "status=active&role=admin" },
@@ -501,7 +508,7 @@ describe("ResourceDetailPage", () => {
       target: { value: "status=inactive" },
     })
 
-    expect(screen.getByText("Matched case: default response")).toBeInTheDocument()
+    expect(screen.getByText("Matched case: fallback case")).toBeInTheDocument()
     const defaultPreviewPre = screen.getAllByText((content, element) => {
       return (
         element?.tagName.toLowerCase() === "pre" &&
@@ -627,6 +634,7 @@ describe("ResourceDetailPage", () => {
         routePath: "/other",
         responseShape: "single",
         responseTemplate: { name: "Other" },
+        fallbackCase: { responseTemplate: { name: "Other" } },
         cases: [],
         version: 1,
       },
@@ -635,6 +643,7 @@ describe("ResourceDetailPage", () => {
         routePath: "/hello",
         responseShape: "single",
         responseTemplate: { name: "Hello" },
+        fallbackCase: { responseTemplate: { name: "Hello" } },
         cases: [
           {
             priority: 1,

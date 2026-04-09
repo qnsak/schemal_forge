@@ -19,8 +19,12 @@ public sealed record ResourceDetailRuleItem(
     string RoutePath,
     string ResponseShape,
     JsonElement? ResponseTemplate,
+    ResourceDetailRuleFallbackCaseItem? FallbackCase,
     IReadOnlyCollection<ResourceDetailRuleCaseItem> Cases,
     int Version);
+
+public sealed record ResourceDetailRuleFallbackCaseItem(
+    JsonElement ResponseTemplate);
 
 public sealed record ResourceDetailRuleCaseItem(
     int Priority,

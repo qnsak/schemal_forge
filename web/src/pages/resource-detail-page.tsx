@@ -266,7 +266,7 @@ function buildCasePreviewState(
     return {
       matchedCase: null,
       effectiveTemplateText: null,
-      error: `Default template: ${defaultTemplate.error}`,
+      error: `Fallback case template: ${defaultTemplate.error}`,
       caseEvaluations,
     }
   }
@@ -452,7 +452,7 @@ export function ResourceDetailPage() {
   const [fieldError, setFieldError] = useState<string | null>(null)
   const [responseRoutePath, setResponseRoutePath] = useState("")
   const [responseShape, setResponseShape] = useState<ResponseShape>("single")
-  const [responseTemplateText, setResponseTemplateText] = useState("")
+  const [fallbackTemplateText, setFallbackTemplateText] = useState("")
   const [casePreviewQuery, setCasePreviewQuery] = useState("")
   const [responseError, setResponseError] = useState<string | null>(null)
   const [caseValidationErrors, setCaseValidationErrors] = useState<Record<string, string>>({})
@@ -498,7 +498,7 @@ export function ResourceDetailPage() {
   const currentResponseSnapshot = serializeResponseEditorState(
     responseRoutePath,
     responseShape,
-    responseTemplateText,
+    fallbackTemplateText,
     responseCases,
   )
   const hasUnsavedResponseChanges =
@@ -506,7 +506,7 @@ export function ResourceDetailPage() {
   const casePreviewState = buildCasePreviewState(
     casePreviewQuery,
     responseShape,
-    responseTemplateText,
+    fallbackTemplateText,
     responseCases,
   )
 
@@ -553,8 +553,11 @@ export function ResourceDetailPage() {
       return
     }
 
-    if (savedResponseRule?.responseTemplate !== undefined) {
-      const templateText = JSON.stringify(savedResponseRule.responseTemplate, null, 2)
+    const savedFallbackTemplate =
+      savedResponseRule?.fallbackCase?.responseTemplate ?? savedResponseRule?.responseTemplate
+
+    if (savedResponseRule && savedFallbackTemplate !== undefined) {
+      const templateText = JSON.stringify(savedFallbackTemplate, null, 2)
       const cases =
         (savedResponseRule.cases ?? []).map((responseCase, index) => ({
           id: `case-${responseCase.priority}-${index}`,
@@ -568,7 +571,7 @@ export function ResourceDetailPage() {
           templateText: JSON.stringify(responseCase.responseTemplate, null, 2),
         }))
 
-      setResponseTemplateText(templateText)
+      setFallbackTemplateText(templateText)
       setResponseShape(savedResponseRule.responseShape)
       setResponseCases(cases)
       setCaseValidationErrors({})
@@ -586,7 +589,7 @@ export function ResourceDetailPage() {
     const defaultTemplate =
       responseShape === "list" ? [generatedTemplateObject] : generatedTemplateObject
     const templateText = JSON.stringify(defaultTemplate, null, 2)
-    setResponseTemplateText(templateText)
+    setFallbackTemplateText(templateText)
     setResponseCases([])
     setCaseValidationErrors({})
     setSavedResponseSnapshot(
@@ -850,7 +853,7 @@ export function ResourceDetailPage() {
 
   function resetTemplateFromFields() {
     const template = responseShape === "list" ? [generatedTemplateObject] : generatedTemplateObject
-    setResponseTemplateText(JSON.stringify(template, null, 2))
+    setFallbackTemplateText(JSON.stringify(template, null, 2))
     setResponseTemplateDirty(true)
     setResponseError(null)
     setConflictActualVersion(null)
@@ -861,8 +864,8 @@ export function ResourceDetailPage() {
     setConflictActualVersion(null)
 
     try {
-      const parsed = JSON.parse(responseTemplateText) as unknown
-      setResponseTemplateText(JSON.stringify(parsed, null, 2))
+      const parsed = JSON.parse(fallbackTemplateText) as unknown
+      setFallbackTemplateText(JSON.stringify(parsed, null, 2))
     } catch {
       setResponseError("Template is not valid JSON.")
     }
@@ -877,7 +880,7 @@ export function ResourceDetailPage() {
           id: `response-case-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           priority: prev.length + 1,
           conditions: [createEditableResponseCondition()],
-          templateText: responseTemplateText || "{}",
+          templateText: fallbackTemplateText || "{}",
         },
       ]),
     )
@@ -1053,7 +1056,7 @@ export function ResourceDetailPage() {
     let parsedTemplate: unknown
 
     try {
-      parsedTemplate = JSON.parse(responseTemplateText) as unknown
+      parsedTemplate = JSON.parse(fallbackTemplateText) as unknown
     } catch {
       setResponseError("Template is not valid JSON.")
       return
@@ -1164,13 +1167,15 @@ export function ResourceDetailPage() {
         resourceId: selectedResource.id,
         routePath: normalizedRoutePath,
         responseShape,
-        responseTemplate: parsedTemplate,
+        fallbackCase: {
+          responseTemplate: parsedTemplate,
+        },
         cases: parsedCases,
         expectedVersion: savedResponseRule?.version ?? 0,
       })
       pushActivity("rule", `Saved response GET ${normalizedRoutePath} (${responseShape})`)
       const nextTemplateText = JSON.stringify(parsedTemplate, null, 2)
-      setResponseTemplateText(nextTemplateText)
+      setFallbackTemplateText(nextTemplateText)
       setResponseCases(normalizedResponseCases)
       setCaseValidationErrors({})
       setSavedResponseSnapshot(
@@ -1462,7 +1467,7 @@ export function ResourceDetailPage() {
                 </Button>
               </div>
               {responseCases.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No conditional cases. Default template will be used.</p>
+                <p className="text-sm text-muted-foreground">No conditional cases. Fallback case will be used.</p>
               ) : (
                 <div className="overflow-x-auto rounded-md border border-border">
                   <table className="w-full min-w-[880px] border-collapse text-sm">
@@ -1649,13 +1654,13 @@ export function ResourceDetailPage() {
               )}
             </div>
             <label htmlFor="response-template" className="block text-sm font-medium text-foreground">
-              Response Template JSON
+              Fallback Case Template JSON
             </label>
             <textarea
               id="response-template"
-              value={responseTemplateText}
+              value={fallbackTemplateText}
               onChange={(event) => {
-                setResponseTemplateText(event.target.value)
+                setFallbackTemplateText(event.target.value)
                 setResponseTemplateDirty(true)
               }}
               className="min-h-44 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
@@ -1676,7 +1681,7 @@ export function ResourceDetailPage() {
               <p className="mt-2 text-sm text-foreground">
                 {casePreviewState.matchedCase
                   ? `Matched case #${casePreviewState.matchedCase.priority} (${casePreviewState.matchedCase.conditionText})`
-                  : "Matched case: default response"}
+                  : "Matched case: fallback case"}
               </p>
               {casePreviewState.caseEvaluations.length > 0 ? (
                 <div className="mt-2 rounded-md border border-border bg-muted/20 p-2 text-xs text-foreground">

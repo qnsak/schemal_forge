@@ -351,7 +351,8 @@ public sealed class ResourceAdminServiceTests
                 resource.Id,
                 "/articles",
                 ResponseShapes.Single,
-                JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Tom\"}"),
+                new SaveResponseFallbackCaseCommand(
+                    JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Tom\"}")),
                 Array.Empty<SaveResponseCaseCommand>(),
                 null),
             CancellationToken.None);
@@ -361,7 +362,8 @@ public sealed class ResourceAdminServiceTests
                 resource.Id,
                 "/articles",
                 ResponseShapes.List,
-                JsonSerializer.Deserialize<JsonElement>("[{\"name\":\"Tom\"}]"),
+                new SaveResponseFallbackCaseCommand(
+                    JsonSerializer.Deserialize<JsonElement>("[{\"name\":\"Tom\"}]")),
                 Array.Empty<SaveResponseCaseCommand>(),
                 1),
             CancellationToken.None);
@@ -390,7 +392,8 @@ public sealed class ResourceAdminServiceTests
                 resource.Id,
                 "/profiles",
                 ResponseShapes.Single,
-                JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Default\"}"),
+                new SaveResponseFallbackCaseCommand(
+                    JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Default\"}")),
                 new[]
                 {
                     new SaveResponseCaseCommand(
@@ -428,7 +431,8 @@ public sealed class ResourceAdminServiceTests
                 resource.Id,
                 "/articles",
                 ResponseShapes.Single,
-                JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Tom\"}"),
+                new SaveResponseFallbackCaseCommand(
+                    JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Tom\"}")),
                 Array.Empty<SaveResponseCaseCommand>(),
                 null),
             CancellationToken.None);
@@ -439,7 +443,8 @@ public sealed class ResourceAdminServiceTests
                     resource.Id,
                     "/articles",
                     ResponseShapes.Single,
-                    JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Jerry\"}"),
+                    new SaveResponseFallbackCaseCommand(
+                        JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Jerry\"}")),
                     Array.Empty<SaveResponseCaseCommand>(),
                     5),
                 CancellationToken.None));

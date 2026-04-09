@@ -170,12 +170,15 @@ public sealed class MockRuntimeEndpointTests : IClassFixture<WebApplicationFacto
         {
             routePath = "/template-profiles",
             responseShape = "list",
-            responseTemplate = new[]
+            fallbackCase = new
             {
-                new
+                responseTemplate = new[]
                 {
-                    name = "Tom",
-                    no = 0,
+                    new
+                    {
+                        name = "Tom",
+                        no = 0,
+                    },
                 },
             },
         });
@@ -208,9 +211,12 @@ public sealed class MockRuntimeEndpointTests : IClassFixture<WebApplicationFacto
         {
             routePath = "/template-conditional",
             responseShape = "single",
-            responseTemplate = new
+            fallbackCase = new
             {
-                name = "Default",
+                responseTemplate = new
+                {
+                    name = "Default",
+                },
             },
             cases = new[]
             {
@@ -257,9 +263,12 @@ public sealed class MockRuntimeEndpointTests : IClassFixture<WebApplicationFacto
         {
             routePath = "/template-priority",
             responseShape = "single",
-            responseTemplate = new
+            fallbackCase = new
             {
-                name = "Default",
+                responseTemplate = new
+                {
+                    name = "Default",
+                },
             },
             cases = new[]
             {
@@ -310,9 +319,12 @@ public sealed class MockRuntimeEndpointTests : IClassFixture<WebApplicationFacto
         {
             routePath = "/template-multi-value",
             responseShape = "single",
-            responseTemplate = new
+            fallbackCase = new
             {
-                name = "Default",
+                responseTemplate = new
+                {
+                    name = "Default",
+                },
             },
             cases = new[]
             {
@@ -353,9 +365,12 @@ public sealed class MockRuntimeEndpointTests : IClassFixture<WebApplicationFacto
         {
             routePath = "/template-and-conditions",
             responseShape = "single",
-            responseTemplate = new
+            fallbackCase = new
             {
-                name = "Default",
+                responseTemplate = new
+                {
+                    name = "Default",
+                },
             },
             cases = new[]
             {

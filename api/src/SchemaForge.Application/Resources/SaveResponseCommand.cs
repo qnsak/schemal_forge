@@ -6,9 +6,12 @@ public sealed record SaveResponseCommand(
     string ResourceId,
     string RoutePath,
     string ResponseShape,
-    JsonElement ResponseTemplate,
+    SaveResponseFallbackCaseCommand FallbackCase,
     IReadOnlyCollection<SaveResponseCaseCommand> Cases,
     int? ExpectedVersion);
+
+public sealed record SaveResponseFallbackCaseCommand(
+    JsonElement ResponseTemplate);
 
 public sealed record SaveResponseCaseCommand(
     int Priority,

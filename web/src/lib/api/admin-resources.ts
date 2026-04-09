@@ -17,6 +17,9 @@ export interface AdminResourceDetailRule {
   routePath: string
   responseShape: ResponseShape
   responseTemplate?: unknown
+  fallbackCase?: {
+    responseTemplate: unknown
+  }
   cases: AdminResourceDetailRuleCase[]
   version: number
 }
@@ -223,7 +226,9 @@ export async function saveAdminResourceResponse(
   payload: {
     routePath: string
     responseShape: ResponseShape
-    responseTemplate: unknown
+    fallbackCase: {
+      responseTemplate: unknown
+    }
     cases: {
       priority: number
       queryKey: string

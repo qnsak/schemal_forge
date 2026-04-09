@@ -562,9 +562,12 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
         {
             routePath = "/profiles",
             responseShape = "single",
-            responseTemplate = new
+            fallbackCase = new
             {
-                name = "Tom",
+                responseTemplate = new
+                {
+                    name = "Tom",
+                },
             },
             cases = Array.Empty<object>(),
             expectedVersion = 0,
@@ -575,11 +578,14 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
         {
             routePath = "/profiles",
             responseShape = "list",
-            responseTemplate = new[]
+            fallbackCase = new
             {
-                new
+                responseTemplate = new[]
                 {
-                    name = "Tom",
+                    new
+                    {
+                        name = "Tom",
+                    },
                 },
             },
             cases = Array.Empty<object>(),
@@ -599,6 +605,7 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
         Assert.Equal("/profiles", rules[0].GetProperty("routePath").GetString());
         Assert.Equal("list", rules[0].GetProperty("responseShape").GetString());
         Assert.Equal(JsonValueKind.Array, rules[0].GetProperty("responseTemplate").ValueKind);
+        Assert.Equal(JsonValueKind.Array, rules[0].GetProperty("fallbackCase").GetProperty("responseTemplate").ValueKind);
         Assert.Equal(0, rules[0].GetProperty("cases").GetArrayLength());
         Assert.Equal(2, rules[0].GetProperty("version").GetInt32());
     }
@@ -612,9 +619,12 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
         {
             routePath = "/profiles",
             responseShape = "list",
-            responseTemplate = new
+            fallbackCase = new
             {
-                name = "Tom",
+                responseTemplate = new
+                {
+                    name = "Tom",
+                },
             },
             cases = Array.Empty<object>(),
             expectedVersion = 0,
@@ -632,9 +642,12 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
         {
             routePath = "/profiles",
             responseShape = "single",
-            responseTemplate = new
+            fallbackCase = new
             {
-                name = "Default",
+                responseTemplate = new
+                {
+                    name = "Default",
+                },
             },
             expectedVersion = 0,
             cases = new[]
@@ -682,9 +695,12 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
         {
             routePath = "/profiles",
             responseShape = "single",
-            responseTemplate = new
+            fallbackCase = new
             {
-                name = "Tom",
+                responseTemplate = new
+                {
+                    name = "Tom",
+                },
             },
             cases = Array.Empty<object>(),
             expectedVersion = 0,
@@ -695,9 +711,12 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
         {
             routePath = "/profiles",
             responseShape = "single",
-            responseTemplate = new
+            fallbackCase = new
             {
-                name = "Jerry",
+                responseTemplate = new
+                {
+                    name = "Jerry",
+                },
             },
             cases = Array.Empty<object>(),
             expectedVersion = 0,

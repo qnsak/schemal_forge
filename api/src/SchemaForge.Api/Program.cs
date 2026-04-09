@@ -206,12 +206,18 @@ app.MapPut("/admin/api/resources/{id}/response", async (
 {
     try
     {
+        if (request.FallbackCase is null && request.ResponseTemplate is null)
+        {
+            return Results.BadRequest(new { error = "Fallback case is required." });
+        }
+
+        var fallbackTemplate = request.FallbackCase?.ResponseTemplate ?? request.ResponseTemplate!.Value;
         var resource = await resourceAdminService.SaveResponseAsync(
             new SaveResponseCommand(
                 id,
                 request.RoutePath,
                 request.ResponseShape,
-                request.ResponseTemplate,
+                new SaveResponseFallbackCaseCommand(fallbackTemplate),
                 (request.Cases ?? Array.Empty<SaveResponseCaseRequest>())
                     .Select(responseCase => new SaveResponseCaseCommand(
                         responseCase.Priority,
@@ -293,9 +299,11 @@ internal sealed record AddRuleRequest(string HttpMethod, string RoutePath, strin
 internal sealed record SaveResponseRequest(
     string RoutePath,
     string ResponseShape,
-    JsonElement ResponseTemplate,
+    JsonElement? ResponseTemplate,
+    SaveResponseFallbackCaseRequest? FallbackCase,
     IReadOnlyCollection<SaveResponseCaseRequest> Cases,
     int? ExpectedVersion);
+internal sealed record SaveResponseFallbackCaseRequest(JsonElement ResponseTemplate);
 internal sealed record SaveResponseCaseRequest(
     int Priority,
     string QueryKey,

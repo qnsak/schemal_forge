@@ -118,14 +118,16 @@ export function useSaveResponseMutation() {
       resourceId,
       routePath,
       responseShape,
-      responseTemplate,
+      fallbackCase,
       cases,
       expectedVersion,
     }: {
       resourceId: string
       routePath: string
       responseShape: ResponseShape
-      responseTemplate: unknown
+      fallbackCase: {
+        responseTemplate: unknown
+      }
       cases: {
         priority: number
         queryKey: string
@@ -137,7 +139,7 @@ export function useSaveResponseMutation() {
       saveAdminResourceResponse(resourceId, {
         routePath,
         responseShape,
-        responseTemplate,
+        fallbackCase,
         cases,
         expectedVersion,
       }),
