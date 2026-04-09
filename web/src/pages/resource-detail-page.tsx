@@ -47,6 +47,13 @@ type EditableResponseCase = {
   templateText: string
 }
 
+function reindexResponseCases(cases: EditableResponseCase[]): EditableResponseCase[] {
+  return cases.map((responseCase, index) => ({
+    ...responseCase,
+    priority: index + 1,
+  }))
+}
+
 function serializeResponseEditorState(
   routePath: string,
   responseShape: ResponseShape,
@@ -584,20 +591,45 @@ export function ResourceDetailPage() {
   }
 
   function addResponseCase() {
-    setResponseCases((prev) => [
-      ...prev,
-      {
-        id: `response-case-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        priority: prev.length === 0 ? 1 : Math.max(...prev.map((responseCase) => responseCase.priority)) + 1,
-        queryKey: "",
-        queryValue: "",
-        templateText: responseTemplateText || "{}",
-      },
-    ])
+    setResponseCases((prev) =>
+      reindexResponseCases([
+        ...prev,
+        {
+          id: `response-case-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          priority: prev.length + 1,
+          queryKey: "",
+          queryValue: "",
+          templateText: responseTemplateText || "{}",
+        },
+      ]),
+    )
   }
 
   function removeResponseCase(id: string) {
-    setResponseCases((prev) => prev.filter((responseCase) => responseCase.id !== id))
+    setResponseCases((prev) =>
+      reindexResponseCases(prev.filter((responseCase) => responseCase.id !== id)),
+    )
+  }
+
+  function moveResponseCase(id: string, direction: "up" | "down") {
+    setResponseCases((prev) => {
+      const currentIndex = prev.findIndex((responseCase) => responseCase.id === id)
+
+      if (currentIndex < 0) {
+        return prev
+      }
+
+      const nextIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1
+
+      if (nextIndex < 0 || nextIndex >= prev.length) {
+        return prev
+      }
+
+      const next = [...prev]
+      const [moved] = next.splice(currentIndex, 1)
+      next.splice(nextIndex, 0, moved)
+      return reindexResponseCases(next)
+    })
   }
 
   function updateResponseCase<K extends keyof Omit<EditableResponseCase, "id">>(
@@ -655,9 +687,9 @@ export function ResourceDetailPage() {
       responseTemplate: unknown
     }[] = []
 
-    const seenPriority = new Set<number>()
+    const normalizedResponseCases = reindexResponseCases(responseCases)
 
-    for (const responseCase of responseCases) {
+    for (const responseCase of normalizedResponseCases) {
       const queryKey = responseCase.queryKey.trim()
       const queryValue = responseCase.queryValue.trim()
 
@@ -665,12 +697,6 @@ export function ResourceDetailPage() {
         setResponseError("Each response case must include query key and query value.")
         return
       }
-
-      if (seenPriority.has(responseCase.priority)) {
-        setResponseError("Response case priority must be unique.")
-        return
-      }
-      seenPriority.add(responseCase.priority)
 
       let parsedCaseTemplate: unknown
 
@@ -711,12 +737,13 @@ export function ResourceDetailPage() {
       pushActivity("rule", `Saved response GET ${normalizedRoutePath} (${responseShape})`)
       const nextTemplateText = JSON.stringify(parsedTemplate, null, 2)
       setResponseTemplateText(nextTemplateText)
+      setResponseCases(normalizedResponseCases)
       setSavedResponseSnapshot(
         serializeResponseEditorState(
           normalizedRoutePath,
           responseShape,
           nextTemplateText,
-          responseCases,
+          normalizedResponseCases,
         ),
       )
       setLastSavedAt(new Date().toISOString())
@@ -983,24 +1010,12 @@ export function ResourceDetailPage() {
                 <p className="text-sm text-muted-foreground">No conditional cases. Default template will be used.</p>
               ) : (
                 <div className="space-y-3">
-                  {responseCases.map((responseCase) => (
+                  {responseCases.map((responseCase, index) => (
                     <div key={responseCase.id} className="rounded-md border border-border p-3">
                       <div className="grid gap-2 md:grid-cols-4">
-                        <input
-                          type="number"
-                          min={0}
-                          value={responseCase.priority}
-                          aria-label={`case priority ${responseCase.id}`}
-                          onChange={(event) =>
-                            updateResponseCase(
-                              responseCase.id,
-                              "priority",
-                              Number.parseInt(event.target.value || "0", 10),
-                            )
-                          }
-                          placeholder="priority"
-                          className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                        />
+                        <div className="flex h-10 items-center rounded-md border border-border bg-muted px-3 text-sm text-muted-foreground">
+                          Priority {responseCase.priority}
+                        </div>
                         <input
                           type="text"
                           value={responseCase.queryKey}
@@ -1021,7 +1036,27 @@ export function ResourceDetailPage() {
                           placeholder="query value"
                           className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                         />
-                        <div className="flex justify-end">
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => moveResponseCase(responseCase.id, "up")}
+                            disabled={index === 0}
+                            aria-label={`move case up ${responseCase.id}`}
+                          >
+                            Up
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => moveResponseCase(responseCase.id, "down")}
+                            disabled={index === responseCases.length - 1}
+                            aria-label={`move case down ${responseCase.id}`}
+                          >
+                            Down
+                          </Button>
                           <Button
                             type="button"
                             variant="outline"

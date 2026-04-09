@@ -304,6 +304,56 @@ describe("ResourceDetailPage", () => {
     })
   })
 
+  it("reorders conditional response cases and auto-normalizes priority on save", async () => {
+    const queryClient = new QueryClient()
+    saveResponseMutateAsync.mockResolvedValue({})
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+
+    const queryKeyInputs = screen.getAllByPlaceholderText("query key")
+    const queryValueInputs = screen.getAllByPlaceholderText("query value")
+    const templateInputs = screen.getAllByLabelText(/case template/)
+
+    fireEvent.change(queryKeyInputs[0], { target: { value: "status" } })
+    fireEvent.change(queryValueInputs[0], { target: { value: "active" } })
+    fireEvent.change(templateInputs[0], { target: { value: '{"name":"Active"}' } })
+
+    fireEvent.change(queryKeyInputs[1], { target: { value: "status" } })
+    fireEvent.change(queryValueInputs[1], { target: { value: "inactive" } })
+    fireEvent.change(templateInputs[1], { target: { value: '{"name":"Inactive"}' } })
+
+    fireEvent.click(screen.getAllByRole("button", { name: /move case down/i })[0])
+    fireEvent.click(screen.getByRole("button", { name: "Save Response" }))
+
+    await waitFor(() => {
+      expect(saveResponseMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cases: [
+            {
+              priority: 1,
+              queryKey: "status",
+              queryValue: "inactive",
+              responseTemplate: { name: "Inactive" },
+            },
+            {
+              priority: 2,
+              queryKey: "status",
+              queryValue: "active",
+              responseTemplate: { name: "Active" },
+            },
+          ],
+        }),
+      )
+    })
+  })
+
   it("loads cases from matching route rule", async () => {
     const queryClient = new QueryClient()
     resourceDetailData.rules = [
