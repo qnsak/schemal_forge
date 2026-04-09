@@ -71,6 +71,49 @@ public sealed class ResourceAdminServiceTests
         var storedResource = (await repository.GetAllAsync(CancellationToken.None)).Single();
         var field = Assert.Single(storedResource.Definition.Fields);
         Assert.Equal("title", field.Name);
+        Assert.Equal(FieldTypes.String, field.FieldType);
+        Assert.Null(field.ParentName);
+    }
+
+    [Fact]
+    public async Task should_add_field_with_type_and_parent()
+    {
+        var repository = new InMemoryResourceDefinitionRepository();
+        var service = new ResourceAdminService(repository);
+
+        var resource = await service.CreateAsync(new CreateResourceCommand("/profiles"), CancellationToken.None);
+        await service.AddFieldAsync(
+            new AddFieldCommand(resource.Id, "user", FieldTypes.Object),
+            CancellationToken.None);
+
+        await service.AddFieldAsync(
+            new AddFieldCommand(resource.Id, "name", FieldTypes.String, "user"),
+            CancellationToken.None);
+
+        var storedResource = (await repository.GetAllAsync(CancellationToken.None)).Single();
+        Assert.Equal(2, storedResource.Definition.Fields.Count);
+
+        var childField = storedResource.Definition.Fields
+            .Single(field => string.Equals(field.Name, "name", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(FieldTypes.String, childField.FieldType);
+        Assert.Equal("user", childField.ParentName);
+    }
+
+    [Fact]
+    public async Task should_reject_field_when_parent_is_not_object_type()
+    {
+        var repository = new InMemoryResourceDefinitionRepository();
+        var service = new ResourceAdminService(repository);
+
+        var resource = await service.CreateAsync(new CreateResourceCommand("/profiles"), CancellationToken.None);
+        await service.AddFieldAsync(
+            new AddFieldCommand(resource.Id, "title", FieldTypes.String),
+            CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.AddFieldAsync(
+                new AddFieldCommand(resource.Id, "subtitle", FieldTypes.String, "title"),
+                CancellationToken.None));
     }
 
     [Fact]
@@ -230,6 +273,8 @@ public sealed class ResourceAdminServiceTests
 
         var field = Assert.Single(detail.Fields);
         Assert.Equal("user", field.Name);
+        Assert.Equal(FieldTypes.String, field.FieldType);
+        Assert.Null(field.ParentName);
 
         var record = Assert.Single(detail.Records);
         var user = Assert.IsType<Dictionary<string, object?>>(record["user"]);

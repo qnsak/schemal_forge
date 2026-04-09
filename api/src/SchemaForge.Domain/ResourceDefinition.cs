@@ -37,6 +37,22 @@ public sealed class ResourceDefinition
             throw new InvalidOperationException($"Field '{field.Name}' already exists.");
         }
 
+        if (field.ParentName is not null)
+        {
+            var parentField = Fields.FirstOrDefault(existing =>
+                string.Equals(existing.Name, field.ParentName, StringComparison.OrdinalIgnoreCase));
+
+            if (parentField is null)
+            {
+                throw new InvalidOperationException($"Parent field '{field.ParentName}' was not found.");
+            }
+
+            if (!string.Equals(parentField.FieldType, FieldTypes.Object, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Parent field must be an object-type field.");
+            }
+        }
+
         return new ResourceDefinition(
             RoutePath,
             Fields.Concat([field]).ToArray(),

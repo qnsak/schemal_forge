@@ -9,7 +9,10 @@ public sealed record ResourceDetailItem(
     IReadOnlyCollection<IReadOnlyDictionary<string, object?>> Records,
     IReadOnlyCollection<ResourceDetailRuleItem> Rules);
 
-public sealed record ResourceDetailFieldItem(string Name);
+public sealed record ResourceDetailFieldItem(
+    string Name,
+    string FieldType = "string",
+    string? ParentName = null);
 
 public sealed record ResourceDetailRuleItem(
     string HttpMethod,

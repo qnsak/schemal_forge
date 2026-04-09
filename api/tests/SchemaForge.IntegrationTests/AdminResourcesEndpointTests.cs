@@ -147,6 +147,8 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
         var fields = root.GetProperty("fields");
         Assert.Equal(1, fields.GetArrayLength());
         Assert.Equal("user", fields[0].GetProperty("name").GetString());
+        Assert.Equal("string", fields[0].GetProperty("fieldType").GetString());
+        Assert.Equal(JsonValueKind.Null, fields[0].GetProperty("parentName").ValueKind);
 
         var records = root.GetProperty("records");
         Assert.Equal(1, records.GetArrayLength());
@@ -193,6 +195,79 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
 
         Assert.Equal(resourceId, document.RootElement.GetProperty("id").GetString());
         Assert.Equal(1, document.RootElement.GetProperty("fieldCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task post_fields_should_persist_field_type_and_parent_name()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "/profiles",
+        });
+
+        await using var createStream = await createResponse.Content.ReadAsStreamAsync();
+        using var createDocument = await JsonDocument.ParseAsync(createStream);
+        var resourceId = createDocument.RootElement.GetProperty("id").GetString();
+
+        var parentResponse = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/fields", new
+        {
+            name = "user",
+            fieldType = "object",
+        });
+        Assert.Equal(HttpStatusCode.OK, parentResponse.StatusCode);
+
+        var childResponse = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/fields", new
+        {
+            name = "name",
+            fieldType = "string",
+            parentName = "user",
+        });
+        Assert.Equal(HttpStatusCode.OK, childResponse.StatusCode);
+
+        var detailResponse = await _client.GetAsync($"/admin/api/resources/{resourceId}");
+        Assert.Equal(HttpStatusCode.OK, detailResponse.StatusCode);
+        await using var detailStream = await detailResponse.Content.ReadAsStreamAsync();
+        using var detailDocument = await JsonDocument.ParseAsync(detailStream);
+
+        var fields = detailDocument.RootElement.GetProperty("fields");
+        Assert.Equal(2, fields.GetArrayLength());
+        var parentField = fields.EnumerateArray()
+            .Single(field => field.GetProperty("name").GetString() == "user");
+        var childField = fields.EnumerateArray()
+            .Single(field => field.GetProperty("name").GetString() == "name");
+
+        Assert.Equal("object", parentField.GetProperty("fieldType").GetString());
+        Assert.Equal(JsonValueKind.Null, parentField.GetProperty("parentName").ValueKind);
+        Assert.Equal("string", childField.GetProperty("fieldType").GetString());
+        Assert.Equal("user", childField.GetProperty("parentName").GetString());
+    }
+
+    [Fact]
+    public async Task post_fields_should_reject_parent_when_parent_is_not_object_type()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/admin/api/resources", new
+        {
+            routePath = "/profiles",
+        });
+
+        await using var createStream = await createResponse.Content.ReadAsStreamAsync();
+        using var createDocument = await JsonDocument.ParseAsync(createStream);
+        var resourceId = createDocument.RootElement.GetProperty("id").GetString();
+
+        var parentResponse = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/fields", new
+        {
+            name = "title",
+            fieldType = "string",
+        });
+        Assert.Equal(HttpStatusCode.OK, parentResponse.StatusCode);
+
+        var childResponse = await _client.PostAsJsonAsync($"/admin/api/resources/{resourceId}/fields", new
+        {
+            name = "subtitle",
+            fieldType = "string",
+            parentName = "title",
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, childResponse.StatusCode);
     }
 
     [Fact]

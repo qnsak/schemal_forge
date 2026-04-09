@@ -59,7 +59,7 @@ app.MapPost("/admin/api/resources/{id}/fields", async (
     try
     {
         var resource = await resourceAdminService.AddFieldAsync(
-            new AddFieldCommand(id, request.Name),
+            new AddFieldCommand(id, request.Name, request.FieldType, request.ParentName),
             cancellationToken);
 
         return Results.Ok(resource);
@@ -245,7 +245,10 @@ app.Run();
 public partial class Program;
 
 internal sealed record CreateResourceRequest(string RoutePath);
-internal sealed record AddFieldRequest(string Name);
+internal sealed record AddFieldRequest(
+    string Name,
+    string FieldType = "string",
+    string? ParentName = null);
 internal sealed record AddRecordRequest(Dictionary<string, object?> Values);
 internal sealed record AddTableRecordRequest(IReadOnlyCollection<AddTableRecordRowRequest> Rows);
 internal sealed record AddTableRecordRowRequest(string Name, string? ParentName, string DefaultValue);

@@ -17,4 +17,19 @@ public sealed class ResourceDefinitionTests
 
         Assert.Throws<ArgumentException>(action);
     }
+
+    [Fact]
+    public void should_reject_field_with_non_object_parent()
+    {
+        var definition = new ResourceDefinition(
+            "/profiles",
+            new[] { new FieldDefinition("title", FieldTypes.String) },
+            Array.Empty<RecordEntry>(),
+            Array.Empty<ResponseRule>());
+
+        var action = () => definition.AddField(
+            new FieldDefinition("subtitle", FieldTypes.String, "title"));
+
+        Assert.Throws<InvalidOperationException>(action);
+    }
 }

@@ -45,7 +45,8 @@ public sealed class ResourceAdminService
             throw new KeyNotFoundException($"Resource '{command.ResourceId}' was not found.");
         }
 
-        var updatedDefinition = resource.Definition.AddField(new FieldDefinition(command.Name));
+        var updatedDefinition = resource.Definition.AddField(
+            new FieldDefinition(command.Name, command.FieldType, command.ParentName));
         var updatedResource = await _repository.UpdateAsync(
             resource with { Definition = updatedDefinition },
             cancellationToken);
@@ -185,7 +186,7 @@ public sealed class ResourceAdminService
     private static ResourceDetailItem MapDetail(ManagedResource resource)
     {
         var fields = resource.Definition.Fields
-            .Select(field => new ResourceDetailFieldItem(field.Name))
+            .Select(field => new ResourceDetailFieldItem(field.Name, field.FieldType, field.ParentName))
             .ToArray();
         var records = resource.Definition.Records
             .Select(record => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(record.Values))
