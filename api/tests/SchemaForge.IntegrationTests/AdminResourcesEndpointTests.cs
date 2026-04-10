@@ -560,7 +560,7 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
 
         var firstResponse = await _client.PutAsJsonAsync($"/admin/api/resources/{resourceId}/response", new
         {
-            routePath = "/profiles/{id}",
+            routePath = "/profiles",
             responseShape = "single",
             fallbackCase = new
             {
@@ -636,11 +636,11 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
     [Fact]
     public async Task put_response_should_save_conditional_cases()
     {
-        var resourceId = await CreateResourceWithFieldAsync("/profiles", "name");
+        var resourceId = await CreateResourceWithFieldAsync("/profiles/{id}", "name");
 
         var response = await _client.PutAsJsonAsync($"/admin/api/resources/{resourceId}/response", new
         {
-            routePath = "/profiles",
+            routePath = "/profiles/{id}",
             responseShape = "single",
             fallbackCase = new
             {

@@ -19,7 +19,8 @@ public sealed class MockRuntimeService
             .SelectMany(resource => resource.ResponseRules
                 .Select(responseRule =>
                 {
-                    var matchedPathParams = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    IReadOnlyDictionary<string, string> matchedPathParams =
+                        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                     var isMatched = false;
                     if (responseRule.HttpMethod == query.HttpMethod.ToUpperInvariant())
                     {

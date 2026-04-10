@@ -327,7 +327,7 @@ public sealed class MockRuntimeServiceTests
 
         public StubMockWorldReader(params ResourceDefinition?[] resources)
         {
-            _resources = resources
+            _resources = (resources ?? Array.Empty<ResourceDefinition?>())
                 .Where(resource => resource is not null)
                 .Select(resource => resource!)
                 .ToArray();
