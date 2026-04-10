@@ -10,7 +10,8 @@ public sealed class ResponseRule
         string responseShape,
         JsonElement? responseTemplate = null,
         IReadOnlyCollection<ResponseCase>? responseCases = null,
-        int version = 1)
+        int version = 1,
+        IReadOnlyCollection<ResponseQueryKeyDefinition>? queryKeyDefinitions = null)
     {
         if (string.IsNullOrWhiteSpace(httpMethod))
         {
@@ -33,6 +34,7 @@ public sealed class ResponseRule
         }
 
         var cases = responseCases ?? Array.Empty<ResponseCase>();
+        var keyDefinitions = queryKeyDefinitions ?? Array.Empty<ResponseQueryKeyDefinition>();
         var duplicatePriority = cases
             .GroupBy(responseCase => responseCase.Priority)
             .FirstOrDefault(group => group.Count() > 1);
@@ -40,6 +42,63 @@ public sealed class ResponseRule
         if (duplicatePriority is not null)
         {
             throw new ArgumentException($"Response case priority '{duplicatePriority.Key}' is duplicated.", nameof(responseCases));
+        }
+
+        var duplicateKeyDefinition = keyDefinitions
+            .GroupBy(definition => definition.Key, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(group => group.Count() > 1);
+
+        if (duplicateKeyDefinition is not null)
+        {
+            throw new ArgumentException(
+                $"Response query key '{duplicateKeyDefinition.Key}' is duplicated.",
+                nameof(queryKeyDefinitions));
+        }
+
+        if (keyDefinitions.Count > 0)
+        {
+            var definedKeys = keyDefinitions
+                .Select(definition => definition.Key)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var requiredKeys = keyDefinitions
+                .Where(definition => definition.Required)
+                .Select(definition => definition.Key)
+                .ToArray();
+
+            foreach (var responseCase in cases)
+            {
+                var caseKeys = responseCase.Conditions
+                    .Select(condition => condition.QueryKey)
+                    .ToArray();
+
+                var unknownCaseKey = caseKeys.FirstOrDefault(queryKey => !definedKeys.Contains(queryKey));
+                if (!string.IsNullOrWhiteSpace(unknownCaseKey))
+                {
+                    throw new ArgumentException(
+                        $"Case {responseCase.Priority} uses undefined query key '{unknownCaseKey}'.",
+                        nameof(responseCases));
+                }
+
+                var duplicateCaseKey = caseKeys
+                    .GroupBy(queryKey => queryKey, StringComparer.OrdinalIgnoreCase)
+                    .FirstOrDefault(group => group.Count() > 1)?
+                    .Key;
+                if (!string.IsNullOrWhiteSpace(duplicateCaseKey))
+                {
+                    throw new ArgumentException(
+                        $"Case {responseCase.Priority} has duplicate query key '{duplicateCaseKey}'.",
+                        nameof(responseCases));
+                }
+
+                var missingRequiredKey = requiredKeys.FirstOrDefault(requiredKey =>
+                    !caseKeys.Any(caseKey => string.Equals(caseKey, requiredKey, StringComparison.OrdinalIgnoreCase)));
+                if (!string.IsNullOrWhiteSpace(missingRequiredKey))
+                {
+                    throw new ArgumentException(
+                        $"Case {responseCase.Priority} is missing required query key '{missingRequiredKey}'.",
+                        nameof(responseCases));
+                }
+            }
         }
 
         if (version < 1)
@@ -52,6 +111,7 @@ public sealed class ResponseRule
         ResponseShape = responseShape;
         ResponseTemplate = responseTemplate?.Clone();
         ResponseCases = cases.OrderBy(responseCase => responseCase.Priority).ToArray();
+        QueryKeyDefinitions = keyDefinitions.ToArray();
         Version = version;
     }
 
@@ -64,6 +124,8 @@ public sealed class ResponseRule
     public JsonElement? ResponseTemplate { get; }
 
     public IReadOnlyCollection<ResponseCase> ResponseCases { get; }
+
+    public IReadOnlyCollection<ResponseQueryKeyDefinition> QueryKeyDefinitions { get; }
 
     public int Version { get; }
 

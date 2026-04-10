@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { Link, useParams } from "@tanstack/react-router"
 import { useMutation } from "@tanstack/react-query"
+import { ChevronDown, ChevronUp, Plus, Trash2, X } from "lucide-react"
 
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
@@ -580,9 +581,19 @@ export function ResourceDetailPage() {
         key,
         required: false,
       }))
+      const apiQueryKeyDefinitions =
+        (savedResponseRule.queryKeyDefinitions ?? [])
+          .map((definition, index) => ({
+            id: `query-key-api-${index}-${definition.key}`,
+            key: definition.key.trim(),
+            required: definition.required,
+          }))
+          .filter((definition) => definition.key.length > 0)
       const nextQueryKeyDefinitions =
-        derivedQueryKeyDefinitions.length > 0
-          ? derivedQueryKeyDefinitions
+        apiQueryKeyDefinitions.length > 0
+          ? apiQueryKeyDefinitions
+          : derivedQueryKeyDefinitions.length > 0
+            ? derivedQueryKeyDefinitions
           : [
               {
                 id: "query-key-1",
@@ -1338,6 +1349,10 @@ export function ResourceDetailPage() {
         fallbackCase: {
           responseTemplate: parsedTemplate,
         },
+        queryKeyDefinitions: normalizedQueryKeyDefinitions.map((definition) => ({
+          key: definition.key,
+          required: definition.required,
+        })),
         cases: parsedCases,
         expectedVersion: savedResponseRule?.version ?? 0,
       })
@@ -1632,8 +1647,15 @@ export function ResourceDetailPage() {
             <div className="rounded-md border border-border bg-background p-3">
               <div className="mb-3 flex items-center justify-between">
                 <p className="text-sm font-medium text-foreground">Query Key Definitions</p>
-                <Button type="button" variant="outline" size="sm" onClick={addQueryKeyDefinitionRow}>
-                  Add Key
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={addQueryKeyDefinitionRow}
+                  aria-label="Add Key"
+                  title="Add Key"
+                >
+                  <Plus className="h-4 w-4" />
                 </Button>
               </div>
               <div className="overflow-x-auto rounded-md border border-border">
@@ -1679,8 +1701,10 @@ export function ResourceDetailPage() {
                             variant="outline"
                             size="sm"
                             onClick={() => removeQueryKeyDefinitionRow(definition.id)}
+                            aria-label="Remove"
+                            title="Remove"
                           >
-                            Remove
+                            <Trash2 className="h-4 w-4" />
                           </Button>
                         </td>
                       </tr>
@@ -1693,190 +1717,202 @@ export function ResourceDetailPage() {
             <div className="rounded-md border border-border bg-background p-3">
               <div className="mb-3 flex items-center justify-between">
                 <p className="text-sm font-medium text-foreground">Conditional Cases (Query Match)</p>
-                <Button type="button" variant="outline" size="sm" onClick={addResponseCase}>
-                  Add Case
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={addResponseCase}
+                  aria-label="Add Case"
+                  title="Add Case"
+                >
+                  <Plus className="h-4 w-4" />
                 </Button>
               </div>
               {responseCases.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No conditional cases. Fallback case will be used.</p>
               ) : (
-                <div className="overflow-x-auto rounded-md border border-border">
-                  <table className="w-full min-w-[880px] border-collapse text-sm">
-                    <thead className="bg-muted/40 text-left">
-                      <tr>
-                        <th className="px-3 py-2 font-medium text-foreground">Priority</th>
-                        <th className="px-3 py-2 font-medium text-foreground">Conditions (AND)</th>
-                        <th className="px-3 py-2 font-medium text-foreground">Status</th>
-                        <th className="px-3 py-2 font-medium text-foreground">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {responseCases.map((responseCase, index) => {
-                        const templateValidation = parseTemplateByShape(responseShape, responseCase.templateText)
-                        const rowStatus = caseValidationErrors[responseCase.id]
-                          ? "Error"
-                          : templateValidation.ok
-                            ? "Ready"
-                            : "Invalid Template"
+                <div className="space-y-3">
+                  {responseCases.map((responseCase, index) => {
+                    const templateValidation = parseTemplateByShape(responseShape, responseCase.templateText)
+                    const rowStatus = caseValidationErrors[responseCase.id]
+                      ? "Error"
+                      : templateValidation.ok
+                        ? "Ready"
+                        : "Invalid Template"
 
-                        return (
-                          <tr
-                            key={responseCase.id}
+                    return (
+                      <div
+                        key={responseCase.id}
+                        className={cn(
+                          "relative rounded-md border border-border bg-card p-3",
+                          caseValidationErrors[responseCase.id] ? "bg-destructive/5" : "",
+                        )}
+                      >
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => removeResponseCase(responseCase.id)}
+                          aria-label="Remove Case"
+                          title="Remove Case"
+                          className="absolute top-2 right-2"
+                        >
+                          <X className="h-4 w-4" />
+                        </Button>
+                        <div className="mb-3 flex items-center gap-2 pr-8">
+                          <p className="text-sm font-medium text-foreground">Case #{responseCase.priority}</p>
+                          <span
                             className={cn(
-                              "border-t border-border align-top",
-                              caseValidationErrors[responseCase.id] ? "bg-destructive/5" : "",
+                              "inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium",
+                              rowStatus === "Ready" && "bg-emerald-100 text-emerald-700",
+                              rowStatus !== "Ready" && "bg-amber-100 text-amber-700",
+                              rowStatus === "Error" && "bg-red-100 text-red-700",
                             )}
                           >
-                            <td className="px-3 py-2 text-muted-foreground">#{responseCase.priority}</td>
-                            <td className="px-3 py-2">
-                              <div className="space-y-2">
-                                {responseCase.conditions.map((condition) => (
-                                  <div key={condition.id} className="flex gap-2">
-                                    <select
-                                      value={condition.queryKey}
-                                      aria-label={`case query key ${responseCase.id} ${condition.id}`}
-                                      onChange={(event) =>
-                                        updateResponseCondition(
-                                          responseCase.id,
-                                          condition.id,
-                                          "queryKey",
-                                          event.target.value,
-                                        )
-                                      }
-                                      className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                                    >
-                                      <option value="">Select key</option>
-                                      {availableQueryKeyOptions.map((option) => (
-                                        <option key={option} value={option}>
-                                          {option}
-                                        </option>
-                                      ))}
-                                      {condition.queryKey &&
-                                      !availableQueryKeyOptions.includes(condition.queryKey) ? (
-                                        <option value={condition.queryKey}>{condition.queryKey}</option>
-                                      ) : null}
-                                    </select>
-                                    <input
-                                      type="text"
-                                      value={condition.queryValue}
-                                      aria-label={`case query value ${responseCase.id} ${condition.id}`}
-                                      onChange={(event) =>
-                                        updateResponseCondition(
-                                          responseCase.id,
-                                          condition.id,
-                                          "queryValue",
-                                          event.target.value,
-                                        )
-                                      }
-                                      placeholder="query value"
-                                      className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                                    />
-                                    <Button
-                                      type="button"
-                                      variant="outline"
-                                      size="sm"
-                                      onClick={() => removeResponseCondition(responseCase.id, condition.id)}
-                                      aria-label={`remove case condition ${responseCase.id} ${condition.id}`}
-                                    >
-                                      Remove
-                                    </Button>
-                                  </div>
-                                ))}
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => addResponseCondition(responseCase.id)}
-                                >
-                                  Add Condition
-                                </Button>
-                              </div>
-                            </td>
-                            <td className="px-3 py-2">
-                              <span
-                                className={cn(
-                                  "inline-flex rounded-full px-2 py-1 text-xs font-medium",
-                                  rowStatus === "Ready" && "bg-emerald-100 text-emerald-700",
-                                  rowStatus !== "Ready" && "bg-amber-100 text-amber-700",
-                                  rowStatus === "Error" && "bg-red-100 text-red-700",
-                                )}
+                            {rowStatus}
+                          </span>
+                        </div>
+                        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
+                          <div>
+                            <p className="text-xs font-medium text-muted-foreground">Conditions (AND)</p>
+                            <div className="mt-1 space-y-2">
+                              {responseCase.conditions.map((condition) => (
+                                <div key={condition.id} className="flex gap-2">
+                                  <select
+                                    value={condition.queryKey}
+                                    aria-label={`case query key ${responseCase.id} ${condition.id}`}
+                                    onChange={(event) =>
+                                      updateResponseCondition(
+                                        responseCase.id,
+                                        condition.id,
+                                        "queryKey",
+                                        event.target.value,
+                                      )
+                                    }
+                                    className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                  >
+                                    <option value="">Select key</option>
+                                    {availableQueryKeyOptions.map((option) => (
+                                      <option key={option} value={option}>
+                                        {option}
+                                      </option>
+                                    ))}
+                                    {condition.queryKey &&
+                                    !availableQueryKeyOptions.includes(condition.queryKey) ? (
+                                      <option value={condition.queryKey}>{condition.queryKey}</option>
+                                    ) : null}
+                                  </select>
+                                  <input
+                                    type="text"
+                                    value={condition.queryValue}
+                                    aria-label={`case query value ${responseCase.id} ${condition.id}`}
+                                    onChange={(event) =>
+                                      updateResponseCondition(
+                                        responseCase.id,
+                                        condition.id,
+                                        "queryValue",
+                                        event.target.value,
+                                      )
+                                    }
+                                    placeholder="query value"
+                                    className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                  />
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => removeResponseCondition(responseCase.id, condition.id)}
+                                    aria-label={`remove case condition ${responseCase.id} ${condition.id}`}
+                                    title="Remove Condition"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </div>
+                              ))}
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => addResponseCondition(responseCase.id)}
+                                aria-label="Add Condition"
+                                title="Add Condition"
                               >
-                                {rowStatus}
-                              </span>
-                            </td>
-                            <td className="px-3 py-2">
-                              <div className="flex flex-wrap gap-2">
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => moveResponseCase(responseCase.id, "up")}
-                                  disabled={index === 0}
-                                  aria-label={`move case up ${responseCase.id}`}
-                                >
-                                  Up
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => moveResponseCase(responseCase.id, "down")}
-                                  disabled={index === responseCases.length - 1}
-                                  aria-label={`move case down ${responseCase.id}`}
-                                >
-                                  Down
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => {
-                                    void handleCopyCaseQuery(responseCase)
-                                  }}
-                                  aria-label={`copy case query ${responseCase.id}`}
-                                >
-                                  {copiedCaseId === responseCase.id ? "Copied" : "Copy Query"}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => formatCaseTemplateJson(responseCase.id)}
-                                  aria-label={`format case json ${responseCase.id}`}
-                                >
-                                  Format Case JSON
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => removeResponseCase(responseCase.id)}
-                                >
-                                  Remove
-                                </Button>
-                              </div>
-                              <textarea
-                                value={responseCase.templateText}
-                                aria-label={`case template ${responseCase.id}`}
-                                onChange={(event) =>
-                                  updateResponseCase(responseCase.id, "templateText", event.target.value)
-                                }
-                                className="mt-2 min-h-24 w-full rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                              />
-                              {caseValidationErrors[responseCase.id] ? (
-                                <p
-                                  className="mt-1 text-xs text-destructive"
-                                  aria-label={`case error ${responseCase.id}`}
-                                >
-                                  {caseValidationErrors[responseCase.id]}
-                                </p>
-                              ) : null}
-                            </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
+                                <Plus className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          </div>
+                          <div>
+                            <p className="text-xs font-medium text-muted-foreground">Action</p>
+                            <div className="mt-1 flex flex-wrap gap-2 pr-8">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => moveResponseCase(responseCase.id, "up")}
+                                disabled={index === 0}
+                                aria-label={`move case up ${responseCase.id}`}
+                                title="Move Up"
+                              >
+                                <ChevronUp className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => moveResponseCase(responseCase.id, "down")}
+                                disabled={index === responseCases.length - 1}
+                                aria-label={`move case down ${responseCase.id}`}
+                                title="Move Down"
+                              >
+                                <ChevronDown className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  void handleCopyCaseQuery(responseCase)
+                                }}
+                                aria-label={`copy case query ${responseCase.id}`}
+                              >
+                                {copiedCaseId === responseCase.id ? "Copied" : "Copy Query"}
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="mt-3 border-t border-border pt-3">
+                          <div className="mb-2 flex items-center justify-between">
+                            <p className="text-xs font-medium text-muted-foreground">Template</p>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => formatCaseTemplateJson(responseCase.id)}
+                              aria-label={`format case json ${responseCase.id}`}
+                            >
+                              Format Case JSON
+                            </Button>
+                          </div>
+                          <textarea
+                            value={responseCase.templateText}
+                            aria-label={`case template ${responseCase.id}`}
+                            onChange={(event) =>
+                              updateResponseCase(responseCase.id, "templateText", event.target.value)
+                            }
+                            className="min-h-24 w-full rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                          />
+                          {caseValidationErrors[responseCase.id] ? (
+                            <p
+                              className="mt-1 text-xs text-destructive"
+                              aria-label={`case error ${responseCase.id}`}
+                            >
+                              {caseValidationErrors[responseCase.id]}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
               )}
             </div>

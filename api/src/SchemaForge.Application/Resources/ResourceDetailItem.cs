@@ -20,11 +20,16 @@ public sealed record ResourceDetailRuleItem(
     string ResponseShape,
     JsonElement? ResponseTemplate,
     ResourceDetailRuleFallbackCaseItem? FallbackCase,
+    IReadOnlyCollection<ResourceDetailRuleQueryKeyDefinitionItem> QueryKeyDefinitions,
     IReadOnlyCollection<ResourceDetailRuleCaseItem> Cases,
     int Version);
 
 public sealed record ResourceDetailRuleFallbackCaseItem(
     JsonElement ResponseTemplate);
+
+public sealed record ResourceDetailRuleQueryKeyDefinitionItem(
+    string Key,
+    bool Required);
 
 public sealed record ResourceDetailRuleCaseItem(
     int Priority,

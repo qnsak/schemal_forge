@@ -218,6 +218,11 @@ app.MapPut("/admin/api/resources/{id}/response", async (
                 request.RoutePath,
                 request.ResponseShape,
                 new SaveResponseFallbackCaseCommand(fallbackTemplate),
+                (request.QueryKeyDefinitions ?? Array.Empty<SaveResponseQueryKeyDefinitionRequest>())
+                    .Select(queryKeyDefinition => new SaveResponseQueryKeyDefinitionCommand(
+                        queryKeyDefinition.Key,
+                        queryKeyDefinition.Required))
+                    .ToArray(),
                 (request.Cases ?? Array.Empty<SaveResponseCaseRequest>())
                     .Select(responseCase => new SaveResponseCaseCommand(
                         responseCase.Priority,
@@ -301,9 +306,11 @@ internal sealed record SaveResponseRequest(
     string ResponseShape,
     JsonElement? ResponseTemplate,
     SaveResponseFallbackCaseRequest? FallbackCase,
+    IReadOnlyCollection<SaveResponseQueryKeyDefinitionRequest>? QueryKeyDefinitions,
     IReadOnlyCollection<SaveResponseCaseRequest> Cases,
     int? ExpectedVersion);
 internal sealed record SaveResponseFallbackCaseRequest(JsonElement ResponseTemplate);
+internal sealed record SaveResponseQueryKeyDefinitionRequest(string Key, bool Required);
 internal sealed record SaveResponseCaseRequest(
     int Priority,
     string QueryKey,

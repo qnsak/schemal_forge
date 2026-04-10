@@ -318,6 +318,7 @@ describe("ResourceDetailPage", () => {
         fallbackCase: {
           responseTemplate: [{ name: "", no: 0 }],
         },
+        queryKeyDefinitions: [],
         cases: [],
         expectedVersion: 1,
       })

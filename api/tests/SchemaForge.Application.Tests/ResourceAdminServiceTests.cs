@@ -353,6 +353,7 @@ public sealed class ResourceAdminServiceTests
                 ResponseShapes.Single,
                 new SaveResponseFallbackCaseCommand(
                     JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Tom\"}")),
+                Array.Empty<SaveResponseQueryKeyDefinitionCommand>(),
                 Array.Empty<SaveResponseCaseCommand>(),
                 null),
             CancellationToken.None);
@@ -364,6 +365,7 @@ public sealed class ResourceAdminServiceTests
                 ResponseShapes.List,
                 new SaveResponseFallbackCaseCommand(
                     JsonSerializer.Deserialize<JsonElement>("[{\"name\":\"Tom\"}]")),
+                Array.Empty<SaveResponseQueryKeyDefinitionCommand>(),
                 Array.Empty<SaveResponseCaseCommand>(),
                 1),
             CancellationToken.None);
@@ -394,6 +396,10 @@ public sealed class ResourceAdminServiceTests
                 ResponseShapes.Single,
                 new SaveResponseFallbackCaseCommand(
                     JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Default\"}")),
+                new[]
+                {
+                    new SaveResponseQueryKeyDefinitionCommand("status", false),
+                },
                 new[]
                 {
                     new SaveResponseCaseCommand(
@@ -433,6 +439,7 @@ public sealed class ResourceAdminServiceTests
                 ResponseShapes.Single,
                 new SaveResponseFallbackCaseCommand(
                     JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Tom\"}")),
+                Array.Empty<SaveResponseQueryKeyDefinitionCommand>(),
                 Array.Empty<SaveResponseCaseCommand>(),
                 null),
             CancellationToken.None);
@@ -445,6 +452,7 @@ public sealed class ResourceAdminServiceTests
                     ResponseShapes.Single,
                     new SaveResponseFallbackCaseCommand(
                         JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Jerry\"}")),
+                    Array.Empty<SaveResponseQueryKeyDefinitionCommand>(),
                     Array.Empty<SaveResponseCaseCommand>(),
                     5),
                 CancellationToken.None));

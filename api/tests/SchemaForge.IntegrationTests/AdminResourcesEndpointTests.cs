@@ -649,6 +649,14 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
                     name = "Default",
                 },
             },
+            queryKeyDefinitions = new[]
+            {
+                new
+                {
+                    key = "status",
+                    required = true,
+                },
+            },
             expectedVersion = 0,
             cases = new[]
             {
@@ -683,6 +691,10 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
         Assert.Equal(1, cases[0].GetProperty("conditions").GetArrayLength());
         Assert.Equal("status", cases[0].GetProperty("conditions")[0].GetProperty("queryKey").GetString());
         Assert.Equal("active", cases[0].GetProperty("conditions")[0].GetProperty("queryValue").GetString());
+        var queryKeyDefinitions = rules[0].GetProperty("queryKeyDefinitions");
+        Assert.Equal(1, queryKeyDefinitions.GetArrayLength());
+        Assert.Equal("status", queryKeyDefinitions[0].GetProperty("key").GetString());
+        Assert.True(queryKeyDefinitions[0].GetProperty("required").GetBoolean());
         Assert.Equal(1, rules[0].GetProperty("version").GetInt32());
     }
 

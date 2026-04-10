@@ -169,7 +169,8 @@ public sealed class ResourceAdminService
                     responseCase.ResponseTemplate,
                     command.ResponseShape))
                 .ToArray(),
-            nextVersion);
+            nextVersion,
+            MapQueryKeyDefinitions(command));
 
         if (existingIndex >= 0)
         {
@@ -220,6 +221,11 @@ public sealed class ResourceAdminService
                 rule.ResponseTemplate.HasValue
                     ? new ResourceDetailRuleFallbackCaseItem(rule.ResponseTemplate.Value.Clone())
                     : null,
+                rule.QueryKeyDefinitions
+                    .Select(definition => new ResourceDetailRuleQueryKeyDefinitionItem(
+                        definition.Key,
+                        definition.Required))
+                    .ToArray(),
                 rule.ResponseCases
                     .Select(responseCase => new ResourceDetailRuleCaseItem(
                         responseCase.Priority,
@@ -263,5 +269,24 @@ public sealed class ResourceAdminService
         {
             new ResponseCaseCondition(responseCase.QueryKey, responseCase.QueryValue),
         };
+    }
+
+    private static IReadOnlyCollection<ResponseQueryKeyDefinition> MapQueryKeyDefinitions(
+        SaveResponseCommand command)
+    {
+        if (command.QueryKeyDefinitions.Count > 0)
+        {
+            return command.QueryKeyDefinitions
+                .Select(queryKey => new ResponseQueryKeyDefinition(queryKey.Key, queryKey.Required))
+                .ToArray();
+        }
+
+        return command.Cases
+            .SelectMany(responseCase =>
+                MapResponseCaseConditions(responseCase)
+                    .Select(condition => condition.QueryKey))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(queryKey => new ResponseQueryKeyDefinition(queryKey, false))
+            .ToArray();
     }
 }

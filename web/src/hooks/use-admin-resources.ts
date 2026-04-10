@@ -119,6 +119,7 @@ export function useSaveResponseMutation() {
       routePath,
       responseShape,
       fallbackCase,
+      queryKeyDefinitions,
       cases,
       expectedVersion,
     }: {
@@ -128,6 +129,10 @@ export function useSaveResponseMutation() {
       fallbackCase: {
         responseTemplate: unknown
       }
+      queryKeyDefinitions: {
+        key: string
+        required: boolean
+      }[]
       cases: {
         priority: number
         queryKey: string
@@ -140,6 +145,7 @@ export function useSaveResponseMutation() {
         routePath,
         responseShape,
         fallbackCase,
+        queryKeyDefinitions,
         cases,
         expectedVersion,
       }),

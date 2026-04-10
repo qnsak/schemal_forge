@@ -7,11 +7,16 @@ public sealed record SaveResponseCommand(
     string RoutePath,
     string ResponseShape,
     SaveResponseFallbackCaseCommand FallbackCase,
+    IReadOnlyCollection<SaveResponseQueryKeyDefinitionCommand> QueryKeyDefinitions,
     IReadOnlyCollection<SaveResponseCaseCommand> Cases,
     int? ExpectedVersion);
 
 public sealed record SaveResponseFallbackCaseCommand(
     JsonElement ResponseTemplate);
+
+public sealed record SaveResponseQueryKeyDefinitionCommand(
+    string Key,
+    bool Required);
 
 public sealed record SaveResponseCaseCommand(
     int Priority,

@@ -20,6 +20,10 @@ export interface AdminResourceDetailRule {
   fallbackCase?: {
     responseTemplate: unknown
   }
+  queryKeyDefinitions?: {
+    key: string
+    required: boolean
+  }[]
   cases: AdminResourceDetailRuleCase[]
   version: number
 }
@@ -229,6 +233,10 @@ export async function saveAdminResourceResponse(
     fallbackCase: {
       responseTemplate: unknown
     }
+    queryKeyDefinitions: {
+      key: string
+      required: boolean
+    }[]
     cases: {
       priority: number
       queryKey: string

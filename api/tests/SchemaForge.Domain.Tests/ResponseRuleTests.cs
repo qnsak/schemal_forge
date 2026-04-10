@@ -49,4 +49,65 @@ public sealed class ResponseRuleTests
 
         Assert.Throws<ArgumentException>(action);
     }
+
+    [Fact]
+    public void should_reject_case_when_query_key_is_not_defined()
+    {
+        var template = JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Default\"}");
+        var cases = new[]
+        {
+            new ResponseCase(
+                1,
+                "status",
+                "active",
+                JsonSerializer.Deserialize<JsonElement>("{\"name\":\"A\"}"),
+                ResponseShapes.Single),
+        };
+        var queryKeys = new[]
+        {
+            new ResponseQueryKeyDefinition("role", false),
+        };
+
+        var action = () => new ResponseRule(
+            "GET",
+            "/article",
+            ResponseShapes.Single,
+            template,
+            cases,
+            1,
+            queryKeys);
+
+        Assert.Throws<ArgumentException>(action);
+    }
+
+    [Fact]
+    public void should_reject_case_when_required_query_key_is_missing()
+    {
+        var template = JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Default\"}");
+        var cases = new[]
+        {
+            new ResponseCase(
+                1,
+                "status",
+                "active",
+                JsonSerializer.Deserialize<JsonElement>("{\"name\":\"A\"}"),
+                ResponseShapes.Single),
+        };
+        var queryKeys = new[]
+        {
+            new ResponseQueryKeyDefinition("status", false),
+            new ResponseQueryKeyDefinition("role", true),
+        };
+
+        var action = () => new ResponseRule(
+            "GET",
+            "/article",
+            ResponseShapes.Single,
+            template,
+            cases,
+            1,
+            queryKeys);
+
+        Assert.Throws<ArgumentException>(action);
+    }
 }
