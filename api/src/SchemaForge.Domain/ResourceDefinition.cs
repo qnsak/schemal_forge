@@ -127,10 +127,10 @@ public sealed class ResourceDefinition
 
         if (ResponseRules.Any(existing =>
                 existing.HttpMethod == rule.HttpMethod &&
-                existing.RoutePath == rule.RoutePath))
+                RouteTemplate.AreEquivalent(existing.RoutePath, rule.RoutePath)))
         {
             throw new InvalidOperationException(
-                $"Rule '{rule.HttpMethod} {rule.RoutePath}' already exists.");
+                $"Rule '{rule.HttpMethod} {rule.RoutePath}' conflicts with an existing route template.");
         }
 
         return new ResourceDefinition(

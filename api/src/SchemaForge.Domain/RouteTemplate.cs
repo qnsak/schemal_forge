@@ -137,6 +137,35 @@ public static class RouteTemplate
         return true;
     }
 
+    public static bool AreEquivalent(string leftRouteTemplate, string rightRouteTemplate)
+    {
+        var leftSegments = SplitSegments(Normalize(leftRouteTemplate));
+        var rightSegments = SplitSegments(Normalize(rightRouteTemplate));
+
+        if (leftSegments.Length != rightSegments.Length)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < leftSegments.Length; index += 1)
+        {
+            var leftParam = ParseParamName(leftSegments[index]);
+            var rightParam = ParseParamName(rightSegments[index]);
+
+            if ((leftParam is null) != (rightParam is null))
+            {
+                return false;
+            }
+
+            if (leftParam is null && !string.Equals(leftSegments[index], rightSegments[index], StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static string[] SplitSegments(string routeTemplate)
     {
         return routeTemplate.Split('/', StringSplitOptions.RemoveEmptyEntries);

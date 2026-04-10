@@ -40,4 +40,20 @@ public sealed class RouteTemplateTests
         Assert.Equal("10", pathParams["orgId"]);
         Assert.Equal("2", pathParams["userId"]);
     }
+
+    [Fact]
+    public void should_treat_different_param_names_as_equivalent_template()
+    {
+        var equivalent = RouteTemplate.AreEquivalent("/users/{id}", "/users/{name}");
+
+        Assert.True(equivalent);
+    }
+
+    [Fact]
+    public void should_treat_literal_and_param_segment_as_non_equivalent_template()
+    {
+        var equivalent = RouteTemplate.AreEquivalent("/users/me", "/users/{id}");
+
+        Assert.False(equivalent);
+    }
 }

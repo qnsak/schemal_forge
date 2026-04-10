@@ -68,4 +68,21 @@ public sealed class ResourceDefinitionTests
                 Assert.Null(field.ParentName);
             });
     }
+
+    [Fact]
+    public void should_reject_equivalent_route_template_rule_for_same_method()
+    {
+        var definition = new ResourceDefinition(
+            "/users/{id}",
+            Array.Empty<FieldDefinition>(),
+            Array.Empty<RecordEntry>(),
+            new[]
+            {
+                new ResponseRule("GET", "/users/{id}", ResponseShapes.Single),
+            });
+
+        var action = () => definition.AddRule(new ResponseRule("GET", "/users/{name}", ResponseShapes.Single));
+
+        Assert.Throws<InvalidOperationException>(action);
+    }
 }

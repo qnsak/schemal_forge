@@ -157,6 +157,14 @@ public sealed class ResourceAdminService
                 $"Response version conflict. Expected {command.ExpectedVersion.Value}, actual 0.");
         }
 
+        if (existingIndex < 0 && existingRules.Any(existing =>
+                existing.HttpMethod == "GET" &&
+                RouteTemplate.AreEquivalent(existing.RoutePath, command.RoutePath)))
+        {
+            throw new InvalidOperationException(
+                $"Rule 'GET {command.RoutePath}' conflicts with an existing route template.");
+        }
+
         var responseRule = new ResponseRule(
             "GET",
             command.RoutePath,

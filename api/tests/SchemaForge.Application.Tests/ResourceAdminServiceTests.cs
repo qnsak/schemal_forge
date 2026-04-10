@@ -461,6 +461,42 @@ public sealed class ResourceAdminServiceTests
                 CancellationToken.None));
     }
 
+    [Fact]
+    public async Task should_reject_save_response_when_equivalent_template_rule_exists()
+    {
+        var repository = new InMemoryResourceDefinitionRepository();
+        var service = new ResourceAdminService(repository);
+
+        var resource = await service.CreateAsync(new CreateResourceCommand("/users/{id}"), CancellationToken.None);
+
+        await service.SaveResponseAsync(
+            new SaveResponseCommand(
+                resource.Id,
+                "/users/{id}",
+                ResponseShapes.Single,
+                new SaveResponseFallbackCaseCommand(
+                    JsonSerializer.Deserialize<JsonElement>("{\"name\":\"A\"}")),
+                Array.Empty<SaveResponseQueryKeyDefinitionCommand>(),
+                Array.Empty<SaveResponseCaseCommand>(),
+                null),
+            CancellationToken.None);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.SaveResponseAsync(
+                new SaveResponseCommand(
+                    resource.Id,
+                    "/users/{name}",
+                    ResponseShapes.Single,
+                    new SaveResponseFallbackCaseCommand(
+                        JsonSerializer.Deserialize<JsonElement>("{\"name\":\"B\"}")),
+                    Array.Empty<SaveResponseQueryKeyDefinitionCommand>(),
+                    Array.Empty<SaveResponseCaseCommand>(),
+                    0),
+                CancellationToken.None));
+
+        Assert.Contains("conflicts with an existing route template", exception.Message);
+    }
+
     private sealed class InMemoryResourceDefinitionRepository : IResourceDefinitionRepository
     {
         private readonly List<ManagedResource> _resources = [];
