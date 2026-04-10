@@ -623,14 +623,15 @@ export function ResourceDetailPage() {
     ? serializePreviewCaseQuery(selectedPreviewCase)
     : ""
   const selectedPreviewRuleParamNames = extractPathParamNames(selectedPreviewRule?.routePath ?? "")
-  const pathParamPreviewValues = pathParamEditors.reduce<Record<string, string>>((acc, editor) => {
-    acc[editor.name] = editor.previewValue
+  const previewPathParamValues = (selectedPreviewCase?.pathConditions ?? []).reduce<Record<string, string>>((acc, pathCondition) => {
+    acc[pathCondition.pathParam] = pathCondition.pathValue
     return acc
   }, {})
   const resolvedPreviewRoute = resolveRouteTemplate(
     selectedPreviewRule?.routePath ?? "",
-    pathParamPreviewValues,
+    previewPathParamValues,
   )
+  const isNoCaseWithPathParams = selectedPreviewCase === null && selectedPreviewRuleParamNames.length > 0
   const hasMissingPreviewPathParams = resolvedPreviewRoute.missingParams.length > 0
   const savedResponseRuleSeed = JSON.stringify(savedResponseRule ?? null)
   const generatedTemplateObject = buildTemplateObjectFromFieldNames(existingFieldNames)
@@ -703,33 +704,6 @@ export function ResourceDetailPage() {
       return matched ? current : "none"
     })
   }, [selectedPreviewRule?.routePath, previewRulesSeed])
-
-  useEffect(() => {
-    if (!selectedPreviewCase) {
-      return
-    }
-
-    const casePathConditions = selectedPreviewCase.pathConditions ?? []
-    if (casePathConditions.length === 0) {
-      return
-    }
-
-    setPathParamEditors((current) =>
-      current.map((editor) => {
-        const matchedPathCondition = casePathConditions.find(
-          (pathCondition) => pathCondition.pathParam === editor.name,
-        )
-        if (!matchedPathCondition) {
-          return editor
-        }
-
-        return {
-          ...editor,
-          previewValue: matchedPathCondition.pathValue,
-        }
-      }),
-    )
-  }, [selectedPreviewCase?.priority, selectedPreviewCaseQuery])
 
   useEffect(() => {
     const savedPathParamDefinitions =
@@ -1754,6 +1728,11 @@ export function ResourceDetailPage() {
       return
     }
 
+    if (isNoCaseWithPathParams) {
+      setPreviewError("Select a case to provide path params.")
+      return
+    }
+
     if (hasMissingPreviewPathParams) {
       setPreviewError(`Path params required: ${resolvedPreviewRoute.missingParams.join(", ")}`)
       return
@@ -1774,6 +1753,11 @@ export function ResourceDetailPage() {
 
     if (!selectedPreviewRule) {
       setPreviewError("Select a rule to preview.")
+      return
+    }
+
+    if (isNoCaseWithPathParams) {
+      setPreviewError("Select a case to provide path params.")
       return
     }
 
@@ -1922,35 +1906,8 @@ export function ResourceDetailPage() {
               />
             </div>
           </div>
-          {selectedPreviewRuleParamNames.length > 0 ? (
-            <div className="grid gap-3 md:grid-cols-2">
-              {selectedPreviewRuleParamNames.map((paramName) => {
-                const editor = pathParamEditors.find((item) => item.name === paramName)
-                return (
-                  <div key={`preview-path-param-${paramName}`}>
-                    <label
-                      htmlFor={`preview-path-param-${paramName}`}
-                      className="mb-2 block text-sm font-medium text-foreground"
-                    >
-                      {`Path Param: ${paramName}`}
-                    </label>
-                    <input
-                      id={`preview-path-param-${paramName}`}
-                      type="text"
-                      value={editor?.previewValue ?? ""}
-                      onChange={(event) =>
-                        updatePathParamEditor(paramName, "previewValue", event.target.value)
-                      }
-                      placeholder={editor?.example || `value for ${paramName}`}
-                      className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    />
-                  </div>
-                )
-              })}
-            </div>
-          ) : null}
           <p className="text-xs text-muted-foreground">
-            The path follows the selected rule and applies path param values. Picking a case automatically applies that case query.
+            The path follows the selected rule. Picking a case automatically applies both query and path match.
             {selectedPreviewCaseQuery ? ` Applied query: ${selectedPreviewCaseQuery}` : ""}
           </p>
           <InlineError message={previewError} />

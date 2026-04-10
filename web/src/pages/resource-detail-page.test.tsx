@@ -58,6 +58,10 @@ const {
           queryKey: string
           queryValue: string
         }>
+        pathConditions?: Array<{
+          pathParam: string
+          pathValue: string
+        }>
       }>
       version: number
     }>
@@ -259,7 +263,17 @@ describe("ResourceDetailPage", () => {
         responseShape: "single",
         responseTemplate: { id: 1, name: "Tom" },
         fallbackCase: { responseTemplate: { id: 1, name: "Tom" } },
-        cases: [],
+        cases: [
+          {
+            priority: 1,
+            name: "User 1",
+            queryKey: "",
+            queryValue: "",
+            responseTemplate: { id: 1, name: "Tom" },
+            conditions: [],
+            pathConditions: [{ pathParam: "id", pathValue: "1" }],
+          },
+        ],
         version: 1,
       },
     ]
@@ -270,7 +284,7 @@ describe("ResourceDetailPage", () => {
       </QueryClientProvider>,
     )
 
-    fireEvent.change(screen.getByLabelText("Path Param: id"), {
+    fireEvent.change(screen.getByLabelText("Case"), {
       target: { value: "1" },
     })
     fireEvent.click(screen.getByRole("button", { name: "Copy Mock URL" }))
@@ -308,7 +322,7 @@ describe("ResourceDetailPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Preview GET /mock" }))
 
-    expect(await screen.findByText("Path params required: id")).toBeInTheDocument()
+    expect(await screen.findByText("Select a case to provide path params.")).toBeInTheDocument()
     expect(previewMockResponse).not.toHaveBeenCalled()
   })
 
