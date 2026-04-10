@@ -13,7 +13,10 @@ public sealed class ResourceDefinition
             throw new ArgumentException("Route path is required.", nameof(routePath));
         }
 
-        RoutePath = NormalizeRoutePath(routePath);
+        var normalizedRoutePath = RouteTemplate.Normalize(routePath);
+        RouteTemplate.Validate(normalizedRoutePath, nameof(routePath));
+
+        RoutePath = normalizedRoutePath;
         Fields = fields ?? throw new ArgumentNullException(nameof(fields));
         Records = records ?? throw new ArgumentNullException(nameof(records));
         ResponseRules = responseRules ?? throw new ArgumentNullException(nameof(responseRules));
@@ -136,14 +139,6 @@ public sealed class ResourceDefinition
             Records,
             ResponseRules.Concat([rule]).ToArray());
     }
-
-    private static string NormalizeRoutePath(string routePath)
-    {
-        var trimmed = routePath.Trim();
-
-        return trimmed.StartsWith("/", StringComparison.Ordinal) ? trimmed : $"/{trimmed}";
-    }
-
     private static void EnsureNoDuplicateFieldNames(IReadOnlyCollection<FieldDefinition> fields)
     {
         var duplicateFieldName = fields

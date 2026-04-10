@@ -468,6 +468,14 @@ function buildTemplateObjectFromFieldNames(fieldNames: string[]): Record<string,
   }, {})
 }
 
+function extractPathParamNames(routeTemplate: string): string[] {
+  return routeTemplate
+    .split("/")
+    .map((segment) => segment.trim())
+    .filter((segment) => segment.startsWith("{") && segment.endsWith("}") && segment.length > 2)
+    .map((segment) => segment.slice(1, -1))
+}
+
 export function ResourceDetailPage() {
   const { resourceId } = useParams({ from: "/resources/$resourceId" })
 
@@ -513,6 +521,7 @@ export function ResourceDetailPage() {
   const selectedResource = resources.find((resource) => resource.id === resourceId) ?? null
   const existingFields = resourceDetailQuery.data?.fields ?? []
   const existingFieldNames = existingFields.map((field) => field.name)
+  const detectedPathParamNames = extractPathParamNames(selectedResource?.routePath ?? "")
   const normalizedResponseRoutePath = selectedResource?.routePath
   const previewRules = (resourceDetailQuery.data?.rules ?? []).filter(
     (rule) => rule.httpMethod === "GET",
@@ -1860,6 +1869,10 @@ export function ResourceDetailPage() {
             <div className="rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground">
               <span className="font-medium">Current fields: </span>
               {existingFieldNames.length > 0 ? existingFieldNames.join(", ") : "-"}
+            </div>
+            <div className="rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground">
+              <span className="font-medium">Detected path params: </span>
+              {detectedPathParamNames.length > 0 ? detectedPathParamNames.join(", ") : "-"}
             </div>
             <label htmlFor="response-template" className="block text-sm font-medium text-foreground">
               Fallback Case Template JSON

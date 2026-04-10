@@ -96,14 +96,14 @@ export function ResourcesPage() {
           </div>
           <div className="flex-1">
             <label htmlFor="resource-route-path" className="mb-2 block text-sm font-medium text-foreground">
-              Route path
+              Route template
             </label>
             <input
               id="resource-route-path"
               type="text"
               value={routePath}
               onChange={(event) => setRoutePath(event.target.value)}
-              placeholder="/articles"
+              placeholder="/users/{id}"
               className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             />
             {createError ? (

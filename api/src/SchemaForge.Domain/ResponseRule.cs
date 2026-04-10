@@ -106,8 +106,11 @@ public sealed class ResponseRule
             throw new ArgumentException("Version must be 1 or greater.", nameof(version));
         }
 
+        var normalizedRoutePath = RouteTemplate.Normalize(routePath);
+        RouteTemplate.Validate(normalizedRoutePath, nameof(routePath));
+
         HttpMethod = httpMethod.ToUpperInvariant();
-        RoutePath = NormalizeRoutePath(routePath);
+        RoutePath = normalizedRoutePath;
         ResponseShape = responseShape;
         ResponseTemplate = responseTemplate?.Clone();
         ResponseCases = cases.OrderBy(responseCase => responseCase.Priority).ToArray();
@@ -128,14 +131,6 @@ public sealed class ResponseRule
     public IReadOnlyCollection<ResponseQueryKeyDefinition> QueryKeyDefinitions { get; }
 
     public int Version { get; }
-
-    private static string NormalizeRoutePath(string routePath)
-    {
-        var trimmed = routePath.Trim();
-
-        return trimmed.StartsWith("/", StringComparison.Ordinal) ? trimmed : $"/{trimmed}";
-    }
-
     private static void ValidateTemplateShape(string responseShape, JsonElement template)
     {
         if (responseShape == ResponseShapes.Single && template.ValueKind != JsonValueKind.Object)

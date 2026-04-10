@@ -4,5 +4,5 @@ namespace SchemaForge.Application.Runtime;
 
 public interface IMockWorldReader
 {
-    Task<ResourceDefinition?> GetResourceByRoutePathAsync(string routePath, CancellationToken cancellationToken);
+    Task<IReadOnlyCollection<ResourceDefinition>> GetResourcesAsync(CancellationToken cancellationToken);
 }

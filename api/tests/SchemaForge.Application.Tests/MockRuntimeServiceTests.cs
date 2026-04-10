@@ -215,22 +215,78 @@ public sealed class MockRuntimeServiceTests
         Assert.Equal("Default", fallbackBody.GetProperty("name").GetString());
     }
 
+    [Fact]
+    public async Task should_match_route_template_with_path_parameter()
+    {
+        var template = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>("{\"name\":\"Template Matched\"}");
+        var resource = new ResourceDefinition(
+            "/users/{id}",
+            new[] { new FieldDefinition("name") },
+            Array.Empty<RecordEntry>(),
+            new[]
+            {
+                new ResponseRule("GET", "/users/{id}", ResponseShapes.Single, template),
+            });
+
+        var service = new MockRuntimeService(new StubMockWorldReader(resource));
+
+        var result = await service.GetResponseAsync(
+            new GetMockResponseQuery("GET", "/users/1", null),
+            CancellationToken.None);
+
+        Assert.Equal(MockResponseStatus.Ok, result.Status);
+        var body = Assert.IsType<System.Text.Json.JsonElement>(result.Body);
+        Assert.Equal("Template Matched", body.GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task should_prefer_static_route_over_template_route()
+    {
+        var staticTemplate = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>("{\"name\":\"Static\"}");
+        var paramTemplate = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>("{\"name\":\"Param\"}");
+        var staticResource = new ResourceDefinition(
+            "/users/me",
+            new[] { new FieldDefinition("name") },
+            Array.Empty<RecordEntry>(),
+            new[]
+            {
+                new ResponseRule("GET", "/users/me", ResponseShapes.Single, staticTemplate),
+            });
+        var paramResource = new ResourceDefinition(
+            "/users/{id}",
+            new[] { new FieldDefinition("name") },
+            Array.Empty<RecordEntry>(),
+            new[]
+            {
+                new ResponseRule("GET", "/users/{id}", ResponseShapes.Single, paramTemplate),
+            });
+
+        var service = new MockRuntimeService(new StubMockWorldReader(staticResource, paramResource));
+
+        var result = await service.GetResponseAsync(
+            new GetMockResponseQuery("GET", "/users/me", null),
+            CancellationToken.None);
+
+        Assert.Equal(MockResponseStatus.Ok, result.Status);
+        var body = Assert.IsType<System.Text.Json.JsonElement>(result.Body);
+        Assert.Equal("Static", body.GetProperty("name").GetString());
+    }
+
     private sealed class StubMockWorldReader : IMockWorldReader
     {
-        private readonly ResourceDefinition? _resource;
+        private readonly IReadOnlyCollection<ResourceDefinition> _resources;
 
-        public StubMockWorldReader(ResourceDefinition? resource)
+        public StubMockWorldReader(params ResourceDefinition?[] resources)
         {
-            _resource = resource;
+            _resources = resources
+                .Where(resource => resource is not null)
+                .Select(resource => resource!)
+                .ToArray();
         }
 
-        public Task<ResourceDefinition?> GetResourceByRoutePathAsync(string routePath, CancellationToken cancellationToken)
+        public Task<IReadOnlyCollection<ResourceDefinition>> GetResourcesAsync(CancellationToken cancellationToken)
         {
-            var resource = _resource is not null && _resource.RoutePath == routePath
-                ? _resource
-                : null;
-
-            return Task.FromResult(resource);
+            return Task.FromResult(_resources);
         }
     }
 }

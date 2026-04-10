@@ -14,21 +14,30 @@ public sealed class MockRuntimeService
     public async Task<MockResponse> GetResponseAsync(GetMockResponseQuery query, CancellationToken cancellationToken)
     {
         var normalizedPath = NormalizeRoutePath(query.Path);
-        var resource = await _mockWorldReader.GetResourceByRoutePathAsync(normalizedPath, cancellationToken);
+        var resources = await _mockWorldReader.GetResourcesAsync(cancellationToken);
+        var matched = resources
+            .SelectMany(resource => resource.ResponseRules
+                .Where(responseRule =>
+                    responseRule.HttpMethod == query.HttpMethod.ToUpperInvariant() &&
+                    RouteTemplate.TryMatch(responseRule.RoutePath, normalizedPath, out _))
+                .Select(responseRule => new
+                {
+                    Resource = resource,
+                    Rule = responseRule,
+                    LiteralSegments = RouteTemplate.CountLiteralSegments(responseRule.RoutePath),
+                    Segments = RouteTemplate.CountSegments(responseRule.RoutePath),
+                }))
+            .OrderByDescending(item => item.LiteralSegments)
+            .ThenByDescending(item => item.Segments)
+            .FirstOrDefault();
 
-        if (resource is null)
+        if (matched is null)
         {
             return new MockResponse(MockResponseStatus.NotFound, null);
         }
 
-        var rule = resource.ResponseRules.FirstOrDefault(responseRule =>
-            responseRule.HttpMethod == query.HttpMethod.ToUpperInvariant() &&
-            responseRule.RoutePath == normalizedPath);
-
-        if (rule is null)
-        {
-            return new MockResponse(MockResponseStatus.NotFound, null);
-        }
+        var resource = matched.Resource;
+        var rule = matched.Rule;
 
         var queryValues = query.Query ?? new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.Ordinal);
         var matchedCase = rule.ResponseCases

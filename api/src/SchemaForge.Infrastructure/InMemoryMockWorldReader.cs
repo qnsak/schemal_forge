@@ -37,13 +37,15 @@ public sealed class InMemoryMockWorldReader : IMockWorldReader
         _resourceDefinitionRepository = resourceDefinitionRepository;
     }
 
-    public async Task<ResourceDefinition?> GetResourceByRoutePathAsync(string routePath, CancellationToken cancellationToken)
+    public async Task<IReadOnlyCollection<ResourceDefinition>> GetResourcesAsync(CancellationToken cancellationToken)
     {
         var resources = await _resourceDefinitionRepository.GetAllAsync(cancellationToken);
 
-        return resources
+        var runtimeResources = resources
             .Select(resource => resource.Definition)
-            .FirstOrDefault(resource => resource.RoutePath == routePath)
-            ?? (ArticleResource.RoutePath == routePath ? ArticleResource : null);
+            .ToList();
+
+        runtimeResources.Add(ArticleResource);
+        return runtimeResources;
     }
 }
