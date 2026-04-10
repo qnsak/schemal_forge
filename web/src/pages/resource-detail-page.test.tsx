@@ -458,10 +458,6 @@ describe("ResourceDetailPage", () => {
     defineQueryKeys(["status"])
     fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
     setCaseCondition(0, "status", "active")
-    fireEvent.click(screen.getByRole("button", { name: /add path condition/i }))
-    fireEvent.change(screen.getByLabelText(/case path param/), {
-      target: { value: "id" },
-    })
     fireEvent.change(screen.getByLabelText(/case path value/), {
       target: { value: "1" },
     })
@@ -481,6 +477,41 @@ describe("ResourceDetailPage", () => {
         }),
       )
     })
+  })
+
+  it("blocks save when case path match value is empty", async () => {
+    const queryClient = new QueryClient()
+    saveResponseMutateAsync.mockResolvedValue({})
+    resourceDetailData.routePath = "/users/{id}"
+    resourceDetailData.rules = [
+      {
+        httpMethod: "GET",
+        routePath: "/users/{id}",
+        responseShape: "single",
+        responseTemplate: { user: { name: "Tom", no: 0 } },
+        fallbackCase: { responseTemplate: { user: { name: "Tom", no: 0 } } },
+        cases: [],
+        version: 1,
+      },
+    ]
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    defineQueryKeys(["status"])
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+    setCaseCondition(0, "status", "active")
+    fireEvent.change(screen.getByLabelText(/case template/), {
+      target: { value: '{"user":{"name":"Active","no":1}}' },
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "Save Response" }))
+
+    expect(await screen.findByText("Case 1: path match values are required.")).toBeInTheDocument()
+    expect(saveResponseMutateAsync).not.toHaveBeenCalled()
   })
 
   it("saves path param definitions", async () => {
