@@ -114,6 +114,24 @@ function parseTemplateByShape(
   return { ok: true, value: parsed }
 }
 
+function convertTemplateTextForShape(templateText: string, shape: ResponseShape): string {
+  const trimmed = templateText.trim()
+  if (trimmed.length === 0) {
+    return shape === "list" ? "[]" : "{}"
+  }
+
+  try {
+    const parsed = JSON.parse(templateText) as unknown
+    if (shape === "list") {
+      return JSON.stringify(Array.isArray(parsed) ? parsed : [parsed], null, 2)
+    }
+
+    return JSON.stringify(Array.isArray(parsed) ? parsed[0] ?? {} : parsed, null, 2)
+  } catch {
+    return templateText
+  }
+}
+
 function buildCasePreviewState(
   queryInput: string,
   shape: ResponseShape,
@@ -1632,7 +1650,20 @@ export function ResourceDetailPage() {
               id="response-shape"
               value={responseShape}
               onChange={(event) => {
-                setResponseShape(event.target.value as ResponseShape)
+                const nextShape = event.target.value as ResponseShape
+                if (nextShape !== responseShape) {
+                  setFallbackTemplateText((current) => convertTemplateTextForShape(current, nextShape))
+                  setResponseCases((current) =>
+                    current.map((responseCase) => ({
+                      ...responseCase,
+                      templateText: convertTemplateTextForShape(responseCase.templateText, nextShape),
+                    })),
+                  )
+                  setResponseTemplateDirty(true)
+                  setResponseError(null)
+                  setCaseValidationErrors({})
+                }
+                setResponseShape(nextShape)
                 setResponseTemplateDirty(true)
               }}
               className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
@@ -1644,6 +1675,18 @@ export function ResourceDetailPage() {
               <span className="font-medium">Current fields: </span>
               {existingFieldNames.length > 0 ? existingFieldNames.join(", ") : "-"}
             </div>
+            <label htmlFor="response-template" className="block text-sm font-medium text-foreground">
+              Fallback Case Template JSON
+            </label>
+            <textarea
+              id="response-template"
+              value={fallbackTemplateText}
+              onChange={(event) => {
+                setFallbackTemplateText(event.target.value)
+                setResponseTemplateDirty(true)
+              }}
+              className="min-h-44 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            />
             <div className="rounded-md border border-border bg-background p-3">
               <div className="mb-3 flex items-center justify-between">
                 <p className="text-sm font-medium text-foreground">Query Key Definitions</p>
@@ -1682,8 +1725,8 @@ export function ResourceDetailPage() {
                             className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                           />
                         </td>
-                        <td className="px-3 py-2">
-                          <label className="inline-flex items-center gap-2 text-sm text-foreground">
+                        <td className="px-3 py-2 align-middle">
+                          <label className="inline-flex items-center text-sm text-foreground">
                             <input
                               type="checkbox"
                               checked={definition.required}
@@ -1692,7 +1735,6 @@ export function ResourceDetailPage() {
                               }
                               aria-label={`query key required ${definition.id}`}
                             />
-                            Required
                           </label>
                         </td>
                         <td className="px-3 py-2">
@@ -1916,18 +1958,6 @@ export function ResourceDetailPage() {
                 </div>
               )}
             </div>
-            <label htmlFor="response-template" className="block text-sm font-medium text-foreground">
-              Fallback Case Template JSON
-            </label>
-            <textarea
-              id="response-template"
-              value={fallbackTemplateText}
-              onChange={(event) => {
-                setFallbackTemplateText(event.target.value)
-                setResponseTemplateDirty(true)
-              }}
-              className="min-h-44 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            />
             <div className="rounded-md border border-border bg-background p-3">
               <p className="text-sm font-medium text-foreground">Case Match Preview</p>
               <p className="mt-1 text-xs text-muted-foreground">
