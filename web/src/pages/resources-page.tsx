@@ -10,6 +10,8 @@ const resourceColumns = ["Route", "Fields", "Records", "Rules", "Status", "Actio
 
 export function ResourcesPage() {
   const [routePath, setRoutePath] = useState("")
+  const [httpMethod, setHttpMethod] = useState("GET")
+  const [httpMethodLocked, setHttpMethodLocked] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
 
   const resourcesQuery = useAdminResourcesQuery()
@@ -30,9 +32,16 @@ export function ResourcesPage() {
       return
     }
 
+    if (httpMethod !== "GET") {
+      setCreateError("Only GET method is supported in the current runtime.")
+      return
+    }
+
     try {
       await createMutation.mutateAsync(normalizedPath)
       setRoutePath("")
+      setHttpMethod("GET")
+      setHttpMethodLocked(false)
     } catch (error) {
       if (error instanceof ApiError) {
         setCreateError(error.message)
@@ -57,6 +66,34 @@ export function ResourcesPage() {
         </p>
 
         <form className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-start" onSubmit={handleCreateResource}>
+          <div className="sm:w-40">
+            <label htmlFor="resource-http-method" className="mb-2 block text-sm font-medium text-foreground">
+              HTTP method
+            </label>
+            <select
+              id="resource-http-method"
+              value={httpMethod}
+              onChange={(event) => {
+                if (httpMethodLocked) {
+                  return
+                }
+
+                setHttpMethod(event.target.value)
+                setHttpMethodLocked(true)
+              }}
+              disabled={httpMethodLocked}
+              className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              <option value="GET">GET</option>
+              <option value="POST">POST (Coming soon)</option>
+              <option value="PUT">PUT (Coming soon)</option>
+              <option value="PATCH">PATCH (Coming soon)</option>
+              <option value="DELETE">DELETE (Coming soon)</option>
+            </select>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Method is locked after selection.
+            </p>
+          </div>
           <div className="flex-1">
             <label htmlFor="resource-route-path" className="mb-2 block text-sm font-medium text-foreground">
               Route path
