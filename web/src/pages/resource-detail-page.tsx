@@ -5,7 +5,6 @@ import { ChevronDown, ChevronUp, Plus, Trash2, X } from "lucide-react"
 
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
-  useAddTableRecordMutation,
   useAdminResourceDetailQuery,
   useAdminResourcesQuery,
   useSaveResponseMutation,
@@ -30,22 +29,6 @@ type EditableFieldRow = {
   parentName: string
 }
 
-type ConfiguredFieldRow = {
-  name: string
-  parentName: string
-  defaultValue: string
-}
-
-type EditableConfiguredFieldRow = ConfiguredFieldRow & {
-  id: string
-}
-
-type EditableResponseCondition = {
-  id: string
-  queryKey: string
-  queryValue: string
-}
-
 type EditableQueryKeyDefinition = {
   id: string
   key: string
@@ -55,9 +38,29 @@ type EditableQueryKeyDefinition = {
 type EditableResponseCase = {
   id: string
   priority: number
+  name: string
   conditions: EditableResponseCondition[]
   templateText: string
 }
+
+type EditableResponseCondition = {
+  id: string
+  queryKey: string
+  queryValue: string
+}
+
+type ParsedCaseConditions =
+  | {
+      ok: true
+      conditions: Array<{
+        queryKey: string
+        queryValue: string
+      }>
+    }
+  | {
+      ok: false
+      error: string
+    }
 
 type CasePreviewState = {
   matchedCase:
@@ -70,18 +73,10 @@ type CasePreviewState = {
   error: string | null
   caseEvaluations: Array<{
     casePriority: number
-    result: "matched" | "missing-key" | "value-mismatch" | "skipped-after-match"
+    result: "matched" | "missing-key" | "value-mismatch" | "skipped-after-match" | "invalid-query-string"
     conditionText: string
     actualValues: string[]
   }>
-}
-
-function createEditableResponseCondition(queryKey = "", queryValue = ""): EditableResponseCondition {
-  return {
-    id: `condition-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    queryKey,
-    queryValue,
-  }
 }
 
 function reindexResponseCases(cases: EditableResponseCase[]): EditableResponseCase[] {
@@ -89,6 +84,81 @@ function reindexResponseCases(cases: EditableResponseCase[]): EditableResponseCa
     ...responseCase,
     priority: index + 1,
   }))
+}
+
+function normalizeCaseQueryString(queryString: string): string {
+  const trimmed = queryString.trim()
+  return trimmed.startsWith("?") ? trimmed.slice(1) : trimmed
+}
+
+function serializeQueryConditions(
+  conditions: Array<{
+    queryKey: string
+    queryValue: string
+  }>,
+) {
+  return conditions
+    .map((condition) =>
+      `${encodeURIComponent(condition.queryKey.trim())}=${encodeURIComponent(condition.queryValue.trim())}`,
+    )
+    .join("&")
+}
+
+function normalizeCaseConditions(
+  conditions: Array<{
+    queryKey: string
+    queryValue: string
+  }>,
+): ParsedCaseConditions {
+  const normalizedConditions: Array<{
+    queryKey: string
+    queryValue: string
+  }> = []
+  const seenKeys = new Set<string>()
+
+  for (const condition of conditions) {
+    const queryKey = condition.queryKey.trim()
+    const queryValue = condition.queryValue.trim()
+
+    if (!queryKey || !queryValue) {
+      return { ok: false, error: "Each query condition requires both a key and a value." }
+    }
+
+    const loweredKey = queryKey.toLowerCase()
+    if (seenKeys.has(loweredKey)) {
+      return { ok: false, error: "Duplicate query key inside the same case is not allowed." }
+    }
+    seenKeys.add(loweredKey)
+
+    normalizedConditions.push({
+      queryKey,
+      queryValue,
+    })
+  }
+
+  if (normalizedConditions.length === 0) {
+    return { ok: false, error: "At least one query condition is required." }
+  }
+
+  return { ok: true, conditions: normalizedConditions }
+}
+
+function normalizeQueryStringForUrl(queryString: string): string {
+  const normalized = normalizeCaseQueryString(queryString)
+  if (!normalized) {
+    return ""
+  }
+
+  const params = new URLSearchParams(normalized)
+  const pairs = Array.from(params.entries())
+  const parsed = normalizeCaseConditions(
+    pairs.map(([queryKey, queryValue]) => ({
+      queryKey,
+      queryValue,
+    })),
+  )
+
+  return parsed.ok ? serializeQueryConditions(parsed.conditions) : normalized
 }
 
 function parseTemplateByShape(
@@ -146,37 +216,42 @@ function buildCasePreviewState(
   const caseEvaluations: CasePreviewState["caseEvaluations"] = []
 
   const matchedCase = normalizedCases.find((responseCase) => {
-    if (responseCase.conditions.length === 0) {
+    const parsedConditions = normalizeCaseConditions(
+      responseCase.conditions.map((condition) => ({
+        queryKey: condition.queryKey,
+        queryValue: condition.queryValue,
+      })),
+    )
+    if (!parsedConditions.ok) {
+      caseEvaluations.push({
+        casePriority: responseCase.priority,
+        result: "invalid-query-string",
+        conditionText: serializeQueryConditions(
+          responseCase.conditions.map((condition) => ({
+            queryKey: condition.queryKey,
+            queryValue: condition.queryValue,
+          })),
+        ),
+        actualValues: [],
+      })
       return false
     }
 
-    const conditionResults = responseCase.conditions.map((condition) => {
-      const key = condition.queryKey.trim()
-      const value = condition.queryValue.trim()
-
-      if (!key || !value) {
-        return {
-          ok: false,
-          conditionText: `${key}=${value}`,
-          actualValues: [] as string[],
-          reason: "missing-key" as const,
-        }
-      }
-
-      const values = queryParams.getAll(key)
+    const conditionResults = parsedConditions.conditions.map((condition) => {
+      const values = queryParams.getAll(condition.queryKey)
       if (values.length === 0) {
         return {
           ok: false,
-          conditionText: `${key}=${value}`,
+          conditionText: `${condition.queryKey}=${condition.queryValue}`,
           actualValues: [],
           reason: "missing-key" as const,
         }
       }
 
-      if (!values.includes(value)) {
+      if (!values.includes(condition.queryValue)) {
         return {
           ok: false,
-          conditionText: `${key}=${value}`,
+          conditionText: `${condition.queryKey}=${condition.queryValue}`,
           actualValues: values,
           reason: "value-mismatch" as const,
         }
@@ -184,7 +259,7 @@ function buildCasePreviewState(
 
       return {
         ok: true,
-        conditionText: `${key}=${value}`,
+        conditionText: `${condition.queryKey}=${condition.queryValue}`,
         actualValues: values,
         reason: "matched" as const,
       }
@@ -204,9 +279,7 @@ function buildCasePreviewState(
     caseEvaluations.push({
       casePriority: responseCase.priority,
       result: "matched",
-      conditionText: responseCase.conditions
-        .map((condition) => `${condition.queryKey.trim()}=${condition.queryValue.trim()}`)
-        .join(" & "),
+      conditionText: serializeQueryConditions(parsedConditions.conditions),
       actualValues: [],
     })
     return true
@@ -222,9 +295,12 @@ function buildCasePreviewState(
       caseEvaluations.push({
         casePriority: item.priority,
         result: "skipped-after-match",
-        conditionText: item.conditions
-          .map((condition) => `${condition.queryKey.trim()}=${condition.queryValue.trim()}`)
-          .join(" & "),
+        conditionText: serializeQueryConditions(
+          item.conditions.map((condition) => ({
+            queryKey: condition.queryKey,
+            queryValue: condition.queryValue,
+          })),
+        ),
         actualValues: [],
       })
     }
@@ -236,9 +312,12 @@ function buildCasePreviewState(
       return {
         matchedCase: {
           priority: matchedCase.priority,
-          conditionText: matchedCase.conditions
-            .map((condition) => `${condition.queryKey.trim()}=${condition.queryValue.trim()}`)
-            .join(" & "),
+          conditionText: serializeQueryConditions(
+            matchedCase.conditions.map((condition) => ({
+              queryKey: condition.queryKey,
+              queryValue: condition.queryValue,
+            })),
+          ),
         },
         effectiveTemplateText: null,
         error: `Case ${matchedCase.priority}: ${matchedTemplate.error}`,
@@ -249,9 +328,12 @@ function buildCasePreviewState(
     return {
       matchedCase: {
         priority: matchedCase.priority,
-        conditionText: matchedCase.conditions
-          .map((condition) => `${condition.queryKey.trim()}=${condition.queryValue.trim()}`)
-          .join(" & "),
+        conditionText: serializeQueryConditions(
+          matchedCase.conditions.map((condition) => ({
+            queryKey: condition.queryKey,
+            queryValue: condition.queryValue,
+          })),
+        ),
       },
       effectiveTemplateText: JSON.stringify(matchedTemplate.value, null, 2),
       error: null,
@@ -278,10 +360,13 @@ function buildCasePreviewState(
 }
 
 function buildCaseQueryExample(responseCase: EditableResponseCase): string {
-  return responseCase.conditions
-    .filter((condition) => condition.queryKey.trim() && condition.queryValue.trim())
-    .map((condition) => `${encodeURIComponent(condition.queryKey.trim())}=${encodeURIComponent(condition.queryValue.trim())}`)
-    .join("&")
+  const parsed = normalizeCaseConditions(
+    responseCase.conditions.map((condition) => ({
+      queryKey: condition.queryKey,
+      queryValue: condition.queryValue,
+    })),
+  )
+  return parsed.ok ? serializeQueryConditions(parsed.conditions) : ""
 }
 
 function serializeResponseEditorState(
@@ -301,6 +386,7 @@ function serializeResponseEditorState(
     })),
     cases: cases.map((responseCase) => ({
       priority: responseCase.priority,
+      name: responseCase.name,
       conditions: responseCase.conditions.map((condition) => ({
         queryKey: condition.queryKey,
         queryValue: condition.queryValue,
@@ -356,82 +442,6 @@ function isRecordLike(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-function buildConfiguredFieldRows(value: Record<string, unknown>): ConfiguredFieldRow[] {
-  const rows: ConfiguredFieldRow[] = []
-
-  function walk(node: Record<string, unknown>, parentName: string) {
-    for (const [name, rawValue] of Object.entries(node)) {
-      if (isRecordLike(rawValue)) {
-        walk(rawValue, name)
-        continue
-      }
-
-      rows.push({
-        name,
-        parentName,
-        defaultValue: rawValue === null ? "" : String(rawValue),
-      })
-    }
-  }
-
-  walk(value, "")
-  return rows
-}
-
-function toEditableConfiguredRows(rows: ConfiguredFieldRow[]): EditableConfiguredFieldRow[] {
-  return rows.map((row, index) => ({
-    id: `${row.parentName}:${row.name}:${index}`,
-    ...row,
-  }))
-}
-
-function parsePrimitiveValue(value: string): string | number | boolean {
-  const trimmed = value.trim()
-
-  if (trimmed.toLowerCase() === "true") {
-    return true
-  }
-
-  if (trimmed.toLowerCase() === "false") {
-    return false
-  }
-
-  const numberValue = Number(trimmed)
-  if (trimmed.length > 0 && Number.isFinite(numberValue)) {
-    return numberValue
-  }
-
-  return value
-}
-
-function buildTemplateObjectFromConfiguredRows(rows: EditableConfiguredFieldRow[]): Record<string, unknown> {
-  const root: Record<string, unknown> = {}
-
-  for (const row of rows) {
-    if (!row.name.trim()) {
-      continue
-    }
-
-    const name = row.name.trim()
-    const parentName = row.parentName.trim()
-    const value = parsePrimitiveValue(row.defaultValue)
-
-    if (!parentName) {
-      root[name] = value
-      continue
-    }
-
-    if (!isRecordLike(root[parentName])) {
-      root[parentName] = {}
-    }
-
-    const parentObject = root[parentName] as Record<string, unknown>
-    parentObject[name] = value
-  }
-
-  return root
-}
-
 function buildTemplateObjectFromFieldNames(fieldNames: string[]): Record<string, unknown> {
   return fieldNames.reduce<Record<string, unknown>>((acc, fieldName) => {
     acc[fieldName] = ""
@@ -445,7 +455,6 @@ export function ResourceDetailPage() {
   const resourcesQuery = useAdminResourcesQuery()
   const resourceDetailQuery = useAdminResourceDetailQuery(resourceId)
   const updateFieldsMutation = useUpdateFieldsMutation()
-  const addTableRecordMutation = useAddTableRecordMutation()
   const saveResponseMutation = useSaveResponseMutation()
   const previewMutation = useMutation({
     mutationFn: previewMockResponse,
@@ -473,22 +482,24 @@ export function ResourceDetailPage() {
   const [savedResponseSnapshot, setSavedResponseSnapshot] = useState("")
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null)
   const [conflictActualVersion, setConflictActualVersion] = useState<number | null>(null)
-  const [previewPath, setPreviewPath] = useState("")
+  const [previewRuleRoutePath, setPreviewRuleRoutePath] = useState("")
+  const [previewQueryMode, setPreviewQueryMode] = useState<"no-params" | "custom">("no-params")
+  const [previewQueryString, setPreviewQueryString] = useState("")
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle")
   const [previewRequestedAt, setPreviewRequestedAt] = useState<string | null>(null)
   const [lastPreviewPath, setLastPreviewPath] = useState<string | null>(null)
   const [activity, setActivity] = useState<ActivityItem[]>([])
-  const [editableConfiguredRows, setEditableConfiguredRows] = useState<EditableConfiguredFieldRow[]>([])
-  const [configuredRowsError, setConfiguredRowsError] = useState<string | null>(null)
 
   const resources = resourcesQuery.data ?? []
   const selectedResource = resources.find((resource) => resource.id === resourceId) ?? null
-  const firstRecord = resourceDetailQuery.data?.records[0]
   const existingFields = resourceDetailQuery.data?.fields ?? []
-  const configuredFieldRows = isRecordLike(firstRecord) ? buildConfiguredFieldRows(firstRecord) : []
   const existingFieldNames = existingFields.map((field) => field.name)
   const normalizedResponseRoutePath = selectedResource?.routePath
+  const previewRules = (resourceDetailQuery.data?.rules ?? []).filter(
+    (rule) => rule.httpMethod === "GET",
+  )
+  const previewRulesSeed = previewRules.map((rule) => `${rule.httpMethod}:${rule.routePath}`).join("|")
   const currentResponseVersion =
     (resourceDetailQuery.data?.rules ?? []).find(
       (rule) => rule.httpMethod === "GET" && rule.routePath === normalizedResponseRoutePath,
@@ -498,26 +509,22 @@ export function ResourceDetailPage() {
       rule.httpMethod === "GET" &&
       rule.routePath === normalizedResponseRoutePath,
   )
-  const configuredRowsSeed = JSON.stringify(configuredFieldRows)
+  const selectedPreviewRule =
+    previewRules.find((rule) => rule.routePath === previewRuleRoutePath) ?? null
   const savedResponseRuleSeed = JSON.stringify(savedResponseRule ?? null)
-  const generatedTemplateObject =
-    editableConfiguredRows.length > 0
-      ? buildTemplateObjectFromConfiguredRows(editableConfiguredRows)
-      : buildTemplateObjectFromFieldNames(existingFieldNames)
+  const generatedTemplateObject = buildTemplateObjectFromFieldNames(existingFieldNames)
   const generatedTemplateSeed = JSON.stringify(generatedTemplateObject)
-  const availableQueryKeyOptions = Array.from(
-    new Set(
-      queryKeyDefinitions
-        .map((definition) => definition.key.trim())
-        .filter(Boolean),
-    ),
-  )
   const currentResponseSnapshot = serializeResponseEditorState(
     responseRoutePath,
     responseShape,
     fallbackTemplateText,
     queryKeyDefinitions,
     responseCases,
+  )
+  const previewRequestPath = buildPreviewRequestPath(
+    selectedPreviewRule?.routePath ?? "",
+    previewQueryMode,
+    previewQueryString,
   )
   const hasUnsavedResponseChanges =
     savedResponseSnapshot.length > 0 && currentResponseSnapshot !== savedResponseSnapshot
@@ -534,10 +541,30 @@ export function ResourceDetailPage() {
     }
 
     setResponseRoutePath(selectedResource.routePath)
-    setPreviewPath(selectedResource.routePath)
     setResponseTemplateDirty(false)
     setLastSavedAt(null)
+    setPreviewQueryMode("no-params")
+    setPreviewQueryString("")
   }, [selectedResource?.id])
+
+  useEffect(() => {
+    if (!selectedResource) {
+      return
+    }
+
+    if (previewRules.length === 0) {
+      setPreviewRuleRoutePath("")
+      return
+    }
+
+    setPreviewRuleRoutePath((current) => {
+      if (current && previewRules.some((rule) => rule.routePath === current)) {
+        return current
+      }
+
+      return savedResponseRule?.routePath ?? previewRules[0]?.routePath ?? ""
+    })
+  }, [selectedResource?.id, previewRulesSeed, savedResponseRuleSeed])
 
   useEffect(() => {
     if (existingFields.length === 0) {
@@ -563,10 +590,6 @@ export function ResourceDetailPage() {
   }, [JSON.stringify(existingFields)])
 
   useEffect(() => {
-    setEditableConfiguredRows(toEditableConfiguredRows(configuredFieldRows))
-  }, [configuredRowsSeed])
-
-  useEffect(() => {
     if (responseTemplateDirty) {
       return
     }
@@ -580,18 +603,29 @@ export function ResourceDetailPage() {
         (savedResponseRule.cases ?? []).map((responseCase, index) => ({
           id: `case-${responseCase.priority}-${index}`,
           priority: responseCase.priority,
+          name: responseCase.name?.trim() || `Case ${responseCase.priority}`,
           conditions:
             responseCase.conditions && responseCase.conditions.length > 0
-              ? responseCase.conditions.map((condition) =>
-                  createEditableResponseCondition(condition.queryKey, condition.queryValue),
-                )
-              : [createEditableResponseCondition(responseCase.queryKey, responseCase.queryValue)],
+              ? responseCase.conditions.map((condition, conditionIndex) => ({
+                  id: `case-${responseCase.priority}-${index}-condition-${conditionIndex}`,
+                  queryKey: condition.queryKey,
+                  queryValue: condition.queryValue,
+                }))
+              : [
+                  {
+                    id: `case-${responseCase.priority}-${index}-condition-0`,
+                    queryKey: responseCase.queryKey,
+                    queryValue: responseCase.queryValue,
+                  },
+                ],
           templateText: JSON.stringify(responseCase.responseTemplate, null, 2),
         }))
       const derivedQueryKeyDefinitions = Array.from(
         new Set(
           cases
-            .flatMap((responseCase) => responseCase.conditions.map((condition) => condition.queryKey.trim()))
+            .flatMap((responseCase) =>
+              responseCase.conditions.map((condition) => condition.queryKey.trim()),
+            )
             .filter(Boolean),
         ),
       ).map((key, index) => ({
@@ -701,6 +735,25 @@ export function ResourceDetailPage() {
   function normalizePath(path: string) {
     const trimmed = path.trim()
     return trimmed.startsWith("/") ? trimmed : `/${trimmed}`
+  }
+
+  function buildPreviewRequestPath(
+    routePath: string,
+    queryMode: "no-params" | "custom",
+    queryString: string,
+  ) {
+    const normalizedRoutePath = normalizePath(routePath)
+    if (queryMode !== "custom") {
+      return normalizedRoutePath
+    }
+
+    const normalizedQueryString = queryString.trim()
+    if (!normalizedQueryString) {
+      return normalizedRoutePath
+    }
+
+    const encodedQueryString = normalizeQueryStringForUrl(normalizedQueryString)
+    return `${normalizedRoutePath}${encodedQueryString ? `?${encodedQueryString}` : ""}`
   }
 
   function updateFieldRow<K extends keyof Omit<EditableFieldRow, "id">>(
@@ -858,59 +911,6 @@ export function ResourceDetailPage() {
     }
   }
 
-  function updateConfiguredDefaultValue(id: string, value: string) {
-    setEditableConfiguredRows((prev) =>
-      prev.map((row) =>
-        row.id === id
-          ? {
-              ...row,
-              defaultValue: value,
-            }
-          : row,
-      ),
-    )
-  }
-
-  async function handleSaveConfiguredRows() {
-    setConfiguredRowsError(null)
-
-    if (!selectedResource) {
-      setConfiguredRowsError("Resource not found.")
-      return
-    }
-
-    if (editableConfiguredRows.length === 0) {
-      setConfiguredRowsError("No configured rows to save.")
-      return
-    }
-
-    const rows = editableConfiguredRows.map((row) => ({
-      name: row.name.trim(),
-      parentName: row.parentName.trim() || undefined,
-      defaultValue: row.defaultValue,
-    }))
-
-    if (rows.some((row) => row.name.length === 0)) {
-      setConfiguredRowsError("Each configured row must include a field name.")
-      return
-    }
-
-    try {
-      await addTableRecordMutation.mutateAsync({
-        resourceId: selectedResource.id,
-        rows,
-      })
-      pushActivity("record", `Saved configured response fields (${rows.length} rows)`)
-    } catch (error) {
-      if (error instanceof ApiError) {
-        setConfiguredRowsError(error.message)
-        return
-      }
-
-      setConfiguredRowsError("Could not save configured response fields. Please retry.")
-    }
-  }
-
   function resetTemplateFromFields() {
     const template = responseShape === "list" ? [generatedTemplateObject] : generatedTemplateObject
     setFallbackTemplateText(JSON.stringify(template, null, 2))
@@ -933,16 +933,20 @@ export function ResourceDetailPage() {
 
   function addResponseCase() {
     setCaseValidationErrors({})
+    const firstQueryKey = queryKeyDefinitions.map((definition) => definition.key.trim()).find(Boolean) ?? ""
     setResponseCases((prev) =>
       reindexResponseCases([
         ...prev,
         {
           id: `response-case-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           priority: prev.length + 1,
+          name: `Case ${prev.length + 1}`,
           conditions: [
-            createEditableResponseCondition(
-              queryKeyDefinitions.map((definition) => definition.key.trim()).find(Boolean) ?? "",
-            ),
+            {
+              id: `response-case-${Date.now()}-${Math.random().toString(36).slice(2, 6)}-condition-0`,
+              queryKey: firstQueryKey,
+              queryValue: "",
+            },
           ],
           templateText: fallbackTemplateText || "{}",
         },
@@ -999,6 +1003,7 @@ export function ResourceDetailPage() {
 
   function addResponseCondition(caseId: string) {
     setCaseValidationErrors({})
+    const firstQueryKey = queryKeyDefinitions.map((definition) => definition.key.trim()).find(Boolean) ?? ""
     setResponseCases((prev) =>
       prev.map((responseCase) =>
         responseCase.id === caseId
@@ -1006,9 +1011,11 @@ export function ResourceDetailPage() {
               ...responseCase,
               conditions: [
                 ...responseCase.conditions,
-                createEditableResponseCondition(
-                  queryKeyDefinitions.map((definition) => definition.key.trim()).find(Boolean) ?? "",
-                ),
+                {
+                  id: `response-case-${Date.now()}-${Math.random().toString(36).slice(2, 6)}-condition-${responseCase.conditions.length}`,
+                  queryKey: firstQueryKey,
+                  queryValue: "",
+                },
               ],
             }
           : responseCase,
@@ -1019,23 +1026,17 @@ export function ResourceDetailPage() {
   function removeResponseCondition(caseId: string, conditionId: string) {
     setCaseValidationErrors({})
     setResponseCases((prev) =>
-      prev.map((responseCase) => {
-        if (responseCase.id !== caseId) {
-          return responseCase
-        }
-
-        if (responseCase.conditions.length === 1) {
-          return {
-            ...responseCase,
-            conditions: [createEditableResponseCondition()],
-          }
-        }
-
-        return {
-          ...responseCase,
-          conditions: responseCase.conditions.filter((condition) => condition.id !== conditionId),
-        }
-      }),
+      prev.map((responseCase) =>
+        responseCase.id === caseId
+          ? {
+              ...responseCase,
+              conditions:
+                responseCase.conditions.length === 1
+                  ? responseCase.conditions
+                  : responseCase.conditions.filter((condition) => condition.id !== conditionId),
+            }
+          : responseCase,
+      ),
     )
   }
 
@@ -1108,7 +1109,7 @@ export function ResourceDetailPage() {
         existingCases.map((responseCase) => ({
           ...responseCase,
           conditions: responseCase.conditions.map((condition) =>
-            condition.queryKey.trim() === previousKey
+            condition.queryKey.trim().toLowerCase() === previousKey.toLowerCase()
               ? {
                   ...condition,
                   queryKey: nextKey,
@@ -1129,7 +1130,9 @@ export function ResourceDetailPage() {
 
     if (targetKey.length > 0) {
       const isUsed = responseCases.some((responseCase) =>
-        responseCase.conditions.some((condition) => condition.queryKey.trim() === targetKey),
+        responseCase.conditions.some(
+          (condition) => condition.queryKey.trim().toLowerCase() === targetKey.toLowerCase(),
+        ),
       )
 
       if (isUsed) {
@@ -1238,6 +1241,7 @@ export function ResourceDetailPage() {
 
     const parsedCases: {
       priority: number
+      name: string
       queryKey: string
       queryValue: string
       conditions: {
@@ -1252,29 +1256,27 @@ export function ResourceDetailPage() {
     const seenCaseConditionSets = new Set<string>()
 
     for (const responseCase of normalizedResponseCases) {
-      const normalizedConditions = responseCase.conditions
-        .map((condition) => ({
-          queryKey: condition.queryKey.trim(),
-          queryValue: condition.queryValue.trim(),
-        }))
-      if (normalizedConditions.length === 0) {
-        nextCaseValidationErrors[responseCase.id] = "At least one condition is required."
+      const normalizedName = responseCase.name.trim() || `Case ${responseCase.priority}`
+      const parsedConditions = normalizeCaseConditions(
+        responseCase.conditions.map((condition) => ({
+          queryKey: condition.queryKey,
+          queryValue: condition.queryValue,
+        })),
+      )
+
+      if (!parsedConditions.ok) {
+        nextCaseValidationErrors[responseCase.id] = parsedConditions.error
         setCaseValidationErrors(nextCaseValidationErrors)
-        setResponseError("Each response case must include at least one condition.")
+        setResponseError(`Case ${responseCase.priority}: ${parsedConditions.error}`)
         return
       }
 
-      if (normalizedConditions.some((condition) => !condition.queryKey || !condition.queryValue)) {
-        nextCaseValidationErrors[responseCase.id] = "Each condition requires both query key and query value."
-        setCaseValidationErrors(nextCaseValidationErrors)
-        setResponseError("Each condition requires both query key and query value.")
-        return
-      }
+      const normalizedConditions = parsedConditions.conditions
 
       if (normalizedConditions.some((condition) => !availableQueryKeys.has(condition.queryKey))) {
-        nextCaseValidationErrors[responseCase.id] = "Condition key must be selected from query key definitions."
+        nextCaseValidationErrors[responseCase.id] = "Query string key must be selected from query key definitions."
         setCaseValidationErrors(nextCaseValidationErrors)
-        setResponseError("Each condition key must come from query key definitions.")
+        setResponseError("Each query string key must come from query key definitions.")
         return
       }
 
@@ -1352,6 +1354,7 @@ export function ResourceDetailPage() {
 
       parsedCases.push({
         priority: responseCase.priority,
+        name: normalizedName,
         queryKey: normalizedConditions[0]?.queryKey ?? "",
         queryValue: normalizedConditions[0]?.queryValue ?? "",
         conditions: normalizedConditions,
@@ -1371,7 +1374,14 @@ export function ResourceDetailPage() {
           key: definition.key,
           required: definition.required,
         })),
-        cases: parsedCases,
+        cases: parsedCases.map((responseCase) => ({
+          priority: responseCase.priority,
+          name: responseCase.name,
+          queryKey: responseCase.queryKey,
+          queryValue: responseCase.queryValue,
+          responseTemplate: responseCase.responseTemplate,
+          conditions: responseCase.conditions,
+        })),
         expectedVersion: savedResponseRule?.version ?? 0,
       })
       pushActivity("rule", `Saved response GET ${normalizedRoutePath} (${responseShape})`)
@@ -1385,7 +1395,11 @@ export function ResourceDetailPage() {
           normalizedRoutePath,
           responseShape,
           nextTemplateText,
-          queryKeyDefinitions,
+          normalizedQueryKeyDefinitions.map((definition) => ({
+            id: definition.id,
+            key: definition.key,
+            required: definition.required,
+          })),
           normalizedResponseCases,
         ),
       )
@@ -1415,8 +1429,8 @@ export function ResourceDetailPage() {
 
   async function handleCopyCaseQuery(responseCase: EditableResponseCase) {
     const queryExample = buildCaseQueryExample(responseCase)
-    if (!queryExample || queryExample === "=") {
-      setResponseError("Case query key/value is required before copying.")
+    if (!queryExample) {
+      setResponseError("Case query string is required before copying.")
       return
     }
 
@@ -1440,15 +1454,15 @@ export function ResourceDetailPage() {
     event.preventDefault()
     setPreviewError(null)
 
-    const normalizedPath = previewPath.trim()
-
-    if (!normalizedPath) {
-      setPreviewError("Preview path is required.")
+    if (!selectedPreviewRule) {
+      setPreviewError("Select a rule to preview.")
       return
     }
 
+    const requestPath = previewRequestPath
+
     try {
-      await runPreview(normalizedPath)
+      await runPreview(requestPath)
     } catch {
       setPreviewError("Could not call runtime preview. Please retry.")
     }
@@ -1458,15 +1472,13 @@ export function ResourceDetailPage() {
     setPreviewError(null)
     setCopyStatus("idle")
 
-    const normalizedPath = previewPath.trim()
-
-    if (!normalizedPath) {
-      setPreviewError("Preview path is required.")
+    if (!selectedPreviewRule) {
+      setPreviewError("Select a rule to preview.")
       return
     }
 
-    const routePath = normalizePath(normalizedPath)
-    const mockUrl = `http://localhost:5091/mock${routePath}`
+    const requestPath = previewRequestPath
+    const mockUrl = `http://localhost:5091/mock${requestPath}`
 
     try {
       if (!navigator.clipboard) {
@@ -1482,7 +1494,7 @@ export function ResourceDetailPage() {
     }
 
     try {
-      await runPreview(normalizedPath)
+      await runPreview(requestPath)
     } catch {
       setPreviewError("Could not call runtime preview. Please retry.")
     }
@@ -1537,6 +1549,154 @@ export function ResourceDetailPage() {
             <p className="text-muted-foreground">Rules</p>
             <p className="mt-1 text-2xl font-semibold text-foreground">{selectedResource.ruleCount}</p>
           </div>
+        </div>
+      </div>
+
+      <div className="rounded-[28px] border border-border bg-card/90 p-8 shadow-sm">
+        <p className="text-sm font-medium tracking-[0.22em] text-muted-foreground uppercase">
+          Runtime Preview
+        </p>
+        <h4 className="mt-3 text-2xl font-semibold text-foreground">Mock endpoint response</h4>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Invoke the fixed runtime entrypoint `/mock/{`{path}`}` using this resource.
+        </p>
+
+        <form className="mt-5 space-y-4" onSubmit={handlePreview}>
+          <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+            <div>
+              <label htmlFor="preview-rule" className="mb-2 block text-sm font-medium text-foreground">
+                Rule
+              </label>
+              <select
+                id="preview-rule"
+                value={previewRuleRoutePath}
+                onChange={(event) => setPreviewRuleRoutePath(event.target.value)}
+                className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                {previewRules.length === 0 ? (
+                  <option value="">No GET rules available</option>
+                ) : (
+                  previewRules.map((rule) => (
+                    <option key={`${rule.httpMethod}:${rule.routePath}`} value={rule.routePath}>
+                      {rule.httpMethod} {rule.routePath}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="preview-mode" className="mb-2 block text-sm font-medium text-foreground">
+                Query Mode
+              </label>
+              <select
+                id="preview-mode"
+                value={previewQueryMode}
+                onChange={(event) => setPreviewQueryMode(event.target.value as "no-params" | "custom")}
+                className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <option value="no-params">No params</option>
+                <option value="custom">Custom query</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <div>
+              <label htmlFor="preview-path" className="mb-2 block text-sm font-medium text-foreground">
+                Path
+              </label>
+              <input
+                id="preview-path"
+                type="text"
+                value={selectedPreviewRule?.routePath ?? ""}
+                readOnly
+                className="h-10 w-full rounded-md border border-border bg-muted px-3 text-sm text-foreground outline-none ring-offset-background"
+              />
+            </div>
+            <div>
+              <label htmlFor="preview-query" className="mb-2 block text-sm font-medium text-foreground">
+                Query String
+              </label>
+              <input
+                id="preview-query"
+                type="text"
+                value={previewQueryString}
+                onChange={(event) => setPreviewQueryString(event.target.value)}
+                disabled={previewQueryMode !== "custom"}
+                placeholder="status=active"
+                className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              />
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            The path follows the selected rule. Use No params for the base preview, or switch to Custom query to test cases.
+          </p>
+          <InlineError message={previewError} />
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={previewMutation.isPending || !selectedPreviewRule}>
+              {previewMutation.isPending ? "Previewing..." : "Preview GET /mock"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={previewMutation.isPending || !selectedPreviewRule}
+              onClick={() => {
+                void handleCopyMockUrl()
+              }}
+            >
+              {copyStatus === "copied" ? "Copied" : "Copy Mock URL"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!lastPreviewPath || previewMutation.isPending}
+              onClick={() => {
+                if (!lastPreviewPath) {
+                  return
+                }
+                setPreviewError(null)
+                void runPreview(lastPreviewPath).catch(() => {
+                  setPreviewError("Could not call runtime preview. Please retry.")
+                })
+              }}
+            >
+              Re-run
+            </Button>
+          </div>
+        </form>
+        {copyStatus === "failed" ? (
+          <p className="mt-2 text-sm text-destructive">
+            Copy failed.
+          </p>
+        ) : null}
+
+        <div className="mt-5 rounded-xl border border-border bg-background p-4">
+          {previewMutation.data ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-foreground">HTTP status:</span>
+                <span
+                  className={cn(
+                    "rounded-full px-2 py-1 text-xs font-semibold",
+                    previewStatusClasses(previewMutation.data.status),
+                  )}
+                >
+                  {previewMutation.data.status}
+                </span>
+                {previewRequestedAt ? (
+                  <span className="text-muted-foreground">
+                    Last request at {formatLocalTime(previewRequestedAt)}
+                  </span>
+                ) : null}
+              </div>
+              <pre className="overflow-x-auto rounded-md bg-secondary/60 p-3 text-xs text-foreground">
+                {JSON.stringify(previewMutation.data.body, null, 2)}
+              </pre>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No preview yet. Run a preview request to inspect runtime output.
+            </p>
+          )}
         </div>
       </div>
 
@@ -1776,8 +1936,16 @@ export function ResourceDetailPage() {
                 <div className="space-y-3">
                   {responseCases.map((responseCase, index) => {
                     const templateValidation = parseTemplateByShape(responseShape, responseCase.templateText)
+                    const queryValidation = normalizeCaseConditions(
+                      responseCase.conditions.map((condition) => ({
+                        queryKey: condition.queryKey,
+                        queryValue: condition.queryValue,
+                      })),
+                    )
                     const rowStatus = caseValidationErrors[responseCase.id]
                       ? "Error"
+                      : !queryValidation.ok
+                        ? "Invalid Query"
                       : templateValidation.ok
                         ? "Ready"
                         : "Invalid Template"
@@ -1786,8 +1954,10 @@ export function ResourceDetailPage() {
                       <div
                         key={responseCase.id}
                         className={cn(
-                          "relative rounded-md border border-border bg-card p-3",
-                          caseValidationErrors[responseCase.id] ? "bg-destructive/5" : "",
+                              "relative rounded-md border border-border bg-card p-3",
+                          caseValidationErrors[responseCase.id] || !queryValidation.ok
+                            ? "bg-destructive/5"
+                            : "",
                         )}
                       >
                         <Button
@@ -1815,72 +1985,109 @@ export function ResourceDetailPage() {
                           </span>
                         </div>
                         <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
-                          <div>
-                            <p className="text-xs font-medium text-muted-foreground">Conditions (AND)</p>
-                            <div className="mt-1 space-y-2">
-                              {responseCase.conditions.map((condition) => (
-                                <div key={condition.id} className="flex gap-2">
-                                  <select
-                                    value={condition.queryKey}
-                                    aria-label={`case query key ${responseCase.id} ${condition.id}`}
-                                    onChange={(event) =>
-                                      updateResponseCondition(
-                                        responseCase.id,
-                                        condition.id,
-                                        "queryKey",
-                                        event.target.value,
-                                      )
-                                    }
-                                    className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                                  >
-                                    <option value="">Select key</option>
-                                    {availableQueryKeyOptions.map((option) => (
-                                      <option key={option} value={option}>
-                                        {option}
-                                      </option>
-                                    ))}
-                                    {condition.queryKey &&
-                                    !availableQueryKeyOptions.includes(condition.queryKey) ? (
-                                      <option value={condition.queryKey}>{condition.queryKey}</option>
-                                    ) : null}
-                                  </select>
-                                  <input
-                                    type="text"
-                                    value={condition.queryValue}
-                                    aria-label={`case query value ${responseCase.id} ${condition.id}`}
-                                    onChange={(event) =>
-                                      updateResponseCondition(
-                                        responseCase.id,
-                                        condition.id,
-                                        "queryValue",
-                                        event.target.value,
-                                      )
-                                    }
-                                    placeholder="query value"
-                                    className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                                  />
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => removeResponseCondition(responseCase.id, condition.id)}
-                                    aria-label={`remove case condition ${responseCase.id} ${condition.id}`}
-                                    title="Remove Condition"
-                                  >
-                                    <Trash2 className="h-4 w-4" />
-                                  </Button>
-                                </div>
-                              ))}
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => addResponseCondition(responseCase.id)}
-                                aria-label="Add Condition"
-                                title="Add Condition"
+                          <div className="space-y-3">
+                            <div>
+                              <label
+                                htmlFor={`case-name-${responseCase.id}`}
+                                className="mb-2 block text-xs font-medium text-muted-foreground"
                               >
-                                <Plus className="h-4 w-4" />
-                              </Button>
+                                Case Name
+                              </label>
+                              <input
+                                id={`case-name-${responseCase.id}`}
+                                type="text"
+                                value={responseCase.name}
+                                onChange={(event) =>
+                                  updateResponseCase(responseCase.id, "name", event.target.value)
+                                }
+                                placeholder={`Case ${responseCase.priority}`}
+                                aria-label={`case name ${responseCase.id}`}
+                                className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                              />
+                            </div>
+                            <div className="rounded-md border border-border bg-background p-3">
+                              <div className="mb-3 flex items-center justify-between gap-2">
+                                <p className="text-xs font-medium text-muted-foreground">Query Match</p>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => addResponseCondition(responseCase.id)}
+                                  aria-label={`add condition ${responseCase.id}`}
+                                  title="Add Condition"
+                                >
+                                  <Plus className="h-4 w-4" />
+                                </Button>
+                              </div>
+                              <div className="space-y-2">
+                                {responseCase.conditions.map((condition) => (
+                                  <div
+                                    key={condition.id}
+                                    className="grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+                                  >
+                                    <select
+                                      value={condition.queryKey}
+                                      onChange={(event) =>
+                                        updateResponseCondition(
+                                          responseCase.id,
+                                          condition.id,
+                                          "queryKey",
+                                          event.target.value,
+                                        )
+                                      }
+                                      aria-label={`case query key ${responseCase.id}-${condition.id}`}
+                                      className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                    >
+                                      <option value="">Select query key</option>
+                                      {queryKeyDefinitions
+                                        .map((definition) => definition.key.trim())
+                                        .filter(Boolean)
+                                        .map((option) => (
+                                          <option key={option} value={option}>
+                                            {option}
+                                          </option>
+                                        ))}
+                                    </select>
+                                    <input
+                                      type="text"
+                                      value={condition.queryValue}
+                                      onChange={(event) =>
+                                        updateResponseCondition(
+                                          responseCase.id,
+                                          condition.id,
+                                          "queryValue",
+                                          event.target.value,
+                                        )
+                                      }
+                                      placeholder="query value"
+                                      aria-label={`case query value ${responseCase.id}-${condition.id}`}
+                                      className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                    />
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => removeResponseCondition(responseCase.id, condition.id)}
+                                      disabled={responseCase.conditions.length === 1}
+                                      aria-label={`remove condition ${responseCase.id}-${condition.id}`}
+                                      title="Remove Condition"
+                                    >
+                                      <X className="h-4 w-4" />
+                                    </Button>
+                                  </div>
+                                ))}
+                              </div>
+                              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                <span>Query String:</span>
+                                <span className="font-mono text-foreground">
+                                  {queryValidation.ok
+                                    ? serializeQueryConditions(queryValidation.conditions)
+                                    : "-"}
+                                </span>
+                              </div>
+                              {!queryValidation.ok ? (
+                                <p className="mt-1 text-xs text-destructive">{queryValidation.error}</p>
+                              ) : null}
                             </div>
                           </div>
                           <div>
@@ -1984,6 +2191,8 @@ export function ResourceDetailPage() {
                       <li key={`preview-eval-${evaluation.casePriority}-${evaluation.conditionText}`}>
                         {evaluation.result === "matched"
                           ? `Case #${evaluation.casePriority}: matched (${evaluation.conditionText})`
+                          : evaluation.result === "invalid-query-string"
+                            ? `Case #${evaluation.casePriority}: invalid query string (${evaluation.conditionText})`
                           : evaluation.result === "missing-key"
                             ? `Case #${evaluation.casePriority}: missing key (${evaluation.conditionText})`
                             : evaluation.result === "value-mismatch"
@@ -2029,162 +2238,6 @@ export function ResourceDetailPage() {
               </Button>
             </div>
           </form>
-      </div>
-
-      <div className="rounded-[28px] border border-border bg-card/90 p-8 shadow-sm">
-        <p className="text-sm font-medium tracking-[0.22em] text-muted-foreground uppercase">
-          Configured Response Fields
-        </p>
-        <h4 className="mt-3 text-2xl font-semibold text-foreground">Current response structure</h4>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Derived from the latest saved record. You can verify nested parent-child relationships here.
-        </p>
-
-        {resourceDetailQuery.isLoading ? (
-          <p className="mt-5 text-sm text-muted-foreground">Loading configured fields...</p>
-        ) : resourceDetailQuery.isError ? (
-          <p className="mt-5 text-sm text-destructive">Failed to load configured fields.</p>
-        ) : editableConfiguredRows.length === 0 ? (
-          <p className="mt-5 text-sm text-muted-foreground">
-            No configured response fields yet. Save a record from this table first.
-          </p>
-        ) : (
-          <div className="mt-5 space-y-3">
-            <div className="overflow-x-auto rounded-xl border border-border">
-              <table className="w-full min-w-[520px] border-collapse text-sm">
-                <thead className="bg-muted/40 text-left">
-                  <tr>
-                    <th className="px-4 py-3 font-medium text-foreground">Field Name</th>
-                    <th className="px-4 py-3 font-medium text-foreground">Parent Field</th>
-                    <th className="px-4 py-3 font-medium text-foreground">Default Value</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {editableConfiguredRows.map((row) => (
-                    <tr key={row.id} className="border-t border-border">
-                      <td className="px-4 py-3 text-foreground">{row.name}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{row.parentName || "-"}</td>
-                      <td className="px-4 py-3">
-                        <input
-                          type="text"
-                          value={row.defaultValue}
-                          onChange={(event) => updateConfiguredDefaultValue(row.id, event.target.value)}
-                          aria-label={`default value ${row.parentName ? `${row.parentName}.` : ""}${row.name}`}
-                          className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <InlineError message={configuredRowsError} />
-            <Button
-              type="button"
-              variant="outline"
-              disabled={addTableRecordMutation.isPending}
-              onClick={() => {
-                void handleSaveConfiguredRows()
-              }}
-            >
-              {addTableRecordMutation.isPending ? "Saving..." : "Save as Record"}
-            </Button>
-          </div>
-        )}
-      </div>
-
-      <div className="rounded-[28px] border border-border bg-card/90 p-8 shadow-sm">
-        <p className="text-sm font-medium tracking-[0.22em] text-muted-foreground uppercase">
-          Runtime Preview
-        </p>
-        <h4 className="mt-3 text-2xl font-semibold text-foreground">Mock endpoint response</h4>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Invoke the fixed runtime entrypoint `/mock/{`{path}`}` using this resource.
-        </p>
-
-        <form className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-start" onSubmit={handlePreview}>
-          <div className="flex-1">
-            <label htmlFor="preview-path" className="mb-2 block text-sm font-medium text-foreground">
-              Path
-            </label>
-            <input
-              id="preview-path"
-              type="text"
-              value={previewPath}
-              onChange={(event) => setPreviewPath(event.target.value)}
-              placeholder="/articles"
-              className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            />
-            <InlineError message={previewError} />
-          </div>
-          <div className="mt-0 flex gap-2 sm:mt-8">
-            <Button type="submit" disabled={previewMutation.isPending}>
-              {previewMutation.isPending ? "Previewing..." : "Preview GET /mock"}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={previewMutation.isPending}
-              onClick={() => {
-                void handleCopyMockUrl()
-              }}
-            >
-              {copyStatus === "copied" ? "Copied" : "Copy Mock URL"}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!lastPreviewPath || previewMutation.isPending}
-              onClick={() => {
-                if (!lastPreviewPath) {
-                  return
-                }
-                setPreviewError(null)
-                void runPreview(lastPreviewPath).catch(() => {
-                  setPreviewError("Could not call runtime preview. Please retry.")
-                })
-              }}
-            >
-              Re-run
-            </Button>
-          </div>
-        </form>
-        {copyStatus === "failed" ? (
-          <p className="mt-2 text-sm text-destructive">
-            Copy failed.
-          </p>
-        ) : null}
-
-        <div className="mt-5 rounded-xl border border-border bg-background p-4">
-          {previewMutation.data ? (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="text-foreground">HTTP status:</span>
-                <span
-                  className={cn(
-                    "rounded-full px-2 py-1 text-xs font-semibold",
-                    previewStatusClasses(previewMutation.data.status),
-                  )}
-                >
-                  {previewMutation.data.status}
-                </span>
-                {previewRequestedAt ? (
-                  <span className="text-muted-foreground">
-                    Last request at {formatLocalTime(previewRequestedAt)}
-                  </span>
-                ) : null}
-              </div>
-              <pre className="overflow-x-auto rounded-md bg-secondary/60 p-3 text-xs text-foreground">
-                {JSON.stringify(previewMutation.data.body, null, 2)}
-              </pre>
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              No preview yet. Run a preview request to inspect runtime output.
-            </p>
-          )}
-        </div>
       </div>
 
       <div className="rounded-[28px] border border-border bg-card/90 p-8 shadow-sm">

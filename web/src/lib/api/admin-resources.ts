@@ -30,6 +30,7 @@ export interface AdminResourceDetailRule {
 
 export interface AdminResourceDetailRuleCase {
   priority: number
+  name?: string
   queryKey: string
   queryValue: string
   responseTemplate: unknown
@@ -239,6 +240,7 @@ export async function saveAdminResourceResponse(
     }[]
     cases: {
       priority: number
+      name?: string
       queryKey: string
       queryValue: string
       responseTemplate: unknown

@@ -33,6 +33,7 @@ public sealed record ResourceDetailRuleQueryKeyDefinitionItem(
 
 public sealed record ResourceDetailRuleCaseItem(
     int Priority,
+    string Name,
     string QueryKey,
     string QueryValue,
     JsonElement ResponseTemplate,

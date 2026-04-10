@@ -23,7 +23,8 @@ public sealed record SaveResponseCaseCommand(
     string QueryKey,
     string QueryValue,
     JsonElement ResponseTemplate,
-    IReadOnlyCollection<SaveResponseCaseConditionCommand>? Conditions = null);
+    IReadOnlyCollection<SaveResponseCaseConditionCommand>? Conditions = null,
+    string? Name = null);
 
 public sealed record SaveResponseCaseConditionCommand(
     string QueryKey,

@@ -406,12 +406,14 @@ public sealed class ResourceAdminServiceTests
                         10,
                         "status",
                         "active",
-                        JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Active\"}")),
+                        JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Active\"}"),
+                        Name: "Active Case"),
                     new SaveResponseCaseCommand(
                         5,
                         "status",
                         "draft",
-                        JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Draft\"}")),
+                        JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Draft\"}"),
+                        Name: "Draft Case"),
                 },
                 null),
             CancellationToken.None);
@@ -421,6 +423,7 @@ public sealed class ResourceAdminServiceTests
         var rule = Assert.Single(detail.Rules);
         Assert.Equal(2, rule.Cases.Count);
         Assert.Equal(5, rule.Cases.First().Priority);
+        Assert.Equal("Draft Case", rule.Cases.First().Name);
         Assert.Equal(1, rule.Version);
     }
 

@@ -165,6 +165,7 @@ public sealed class ResourceAdminService
             command.Cases
                 .Select(responseCase => new ResponseCase(
                     responseCase.Priority,
+                    responseCase.Name,
                     MapResponseCaseConditions(responseCase),
                     responseCase.ResponseTemplate,
                     command.ResponseShape))
@@ -229,6 +230,7 @@ public sealed class ResourceAdminService
                 rule.ResponseCases
                     .Select(responseCase => new ResourceDetailRuleCaseItem(
                         responseCase.Priority,
+                        responseCase.Name,
                         responseCase.QueryKey,
                         responseCase.QueryValue,
                         responseCase.ResponseTemplate.Clone(),

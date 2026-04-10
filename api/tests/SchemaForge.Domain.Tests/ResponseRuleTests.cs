@@ -41,8 +41,8 @@ public sealed class ResponseRuleTests
         var template = JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Default\"}");
         var cases = new[]
         {
-            new ResponseCase(1, "status", "active", JsonSerializer.Deserialize<JsonElement>("{\"name\":\"A\"}"), ResponseShapes.Single),
-            new ResponseCase(1, "status", "draft", JsonSerializer.Deserialize<JsonElement>("{\"name\":\"D\"}"), ResponseShapes.Single),
+            new ResponseCase(1, "Active Case", "status", "active", JsonSerializer.Deserialize<JsonElement>("{\"name\":\"A\"}"), ResponseShapes.Single),
+            new ResponseCase(1, "Draft Case", "status", "draft", JsonSerializer.Deserialize<JsonElement>("{\"name\":\"D\"}"), ResponseShapes.Single),
         };
 
         var action = () => new ResponseRule("GET", "/article", ResponseShapes.Single, template, cases);
@@ -58,6 +58,7 @@ public sealed class ResponseRuleTests
         {
             new ResponseCase(
                 1,
+                "Active Case",
                 "status",
                 "active",
                 JsonSerializer.Deserialize<JsonElement>("{\"name\":\"A\"}"),
@@ -88,6 +89,7 @@ public sealed class ResponseRuleTests
         {
             new ResponseCase(
                 1,
+                "Active Case",
                 "status",
                 "active",
                 JsonSerializer.Deserialize<JsonElement>("{\"name\":\"A\"}"),
@@ -109,5 +111,31 @@ public sealed class ResponseRuleTests
             queryKeys);
 
         Assert.Throws<ArgumentException>(action);
+    }
+
+    [Fact]
+    public void should_store_case_name()
+    {
+        var template = JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Default\"}");
+        var cases = new[]
+        {
+            new ResponseCase(
+                1,
+                "Active Case",
+                "status",
+                "active",
+                JsonSerializer.Deserialize<JsonElement>("{\"name\":\"A\"}"),
+                ResponseShapes.Single),
+        };
+
+        var rule = new ResponseRule(
+            "GET",
+            "/article",
+            ResponseShapes.Single,
+            template,
+            cases);
+
+        var caseItem = Assert.Single(rule.ResponseCases);
+        Assert.Equal("Active Case", caseItem.Name);
     }
 }

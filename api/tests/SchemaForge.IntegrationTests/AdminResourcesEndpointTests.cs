@@ -663,6 +663,7 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
                 new
                 {
                     priority = 1,
+                    name = "Active Case",
                     queryKey = "status",
                     queryValue = "active",
                     responseTemplate = new
@@ -686,6 +687,7 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
         var cases = rules[0].GetProperty("cases");
         Assert.Equal(1, cases.GetArrayLength());
         Assert.Equal(1, cases[0].GetProperty("priority").GetInt32());
+        Assert.Equal("Active Case", cases[0].GetProperty("name").GetString());
         Assert.Equal("status", cases[0].GetProperty("queryKey").GetString());
         Assert.Equal("active", cases[0].GetProperty("queryValue").GetString());
         Assert.Equal(1, cases[0].GetProperty("conditions").GetArrayLength());

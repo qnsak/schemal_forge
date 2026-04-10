@@ -135,9 +135,14 @@ export function useSaveResponseMutation() {
       }[]
       cases: {
         priority: number
+        name?: string
         queryKey: string
         queryValue: string
         responseTemplate: unknown
+        conditions?: {
+          queryKey: string
+          queryValue: string
+        }[]
       }[]
       expectedVersion?: number
     }) =>

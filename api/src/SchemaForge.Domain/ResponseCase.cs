@@ -7,12 +7,14 @@ public sealed class ResponseCase
 {
     public ResponseCase(
         int priority,
+        string name,
         string queryKey,
         string queryValue,
         JsonElement responseTemplate,
         string responseShape)
         : this(
             priority,
+            name,
             new[] { new ResponseCaseCondition(queryKey, queryValue) },
             responseTemplate,
             responseShape)
@@ -21,6 +23,22 @@ public sealed class ResponseCase
 
     public ResponseCase(
         int priority,
+        string queryKey,
+        string queryValue,
+        JsonElement responseTemplate,
+        string responseShape)
+        : this(
+            priority,
+            null,
+            new[] { new ResponseCaseCondition(queryKey, queryValue) },
+            responseTemplate,
+            responseShape)
+    {
+    }
+
+    public ResponseCase(
+        int priority,
+        string? name,
         IReadOnlyCollection<ResponseCaseCondition> conditions,
         JsonElement responseTemplate,
         string responseShape)
@@ -38,11 +56,14 @@ public sealed class ResponseCase
         ValidateTemplateShape(responseShape, responseTemplate);
 
         Priority = priority;
+        Name = string.IsNullOrWhiteSpace(name) ? string.Empty : name.Trim();
         Conditions = conditions.ToArray();
         ResponseTemplate = responseTemplate.Clone();
     }
 
     public int Priority { get; }
+
+    public string Name { get; }
 
     public IReadOnlyCollection<ResponseCaseCondition> Conditions { get; }
 
