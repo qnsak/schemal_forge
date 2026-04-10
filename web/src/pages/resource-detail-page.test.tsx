@@ -112,6 +112,7 @@ describe("ResourceDetailPage", () => {
       return
     }
 
+    fireEvent.click(screen.getByRole("button", { name: "Add Key" }))
     fireEvent.change(screen.getByPlaceholderText("query key (for example: status)"), {
       target: { value: keys[0] },
     })
@@ -125,6 +126,10 @@ describe("ResourceDetailPage", () => {
   }
 
   function setCaseCondition(index: number, queryKey: string, queryValue: string) {
+    while (screen.queryAllByLabelText(/case query key/).length <= index) {
+      fireEvent.click(screen.getAllByRole("button", { name: /add condition/i })[index])
+    }
+
     fireEvent.change(screen.getAllByLabelText(/case query key/)[index], {
       target: { value: queryKey },
     })
@@ -184,6 +189,20 @@ describe("ResourceDetailPage", () => {
 
     expect(await screen.findByText("Copied")).toBeInTheDocument()
     expect(await screen.findByText("HTTP status:")).toBeInTheDocument()
+  })
+
+  it("shows no query key row by default until Add Key is clicked", () => {
+    const queryClient = new QueryClient()
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    expect(screen.queryByPlaceholderText("query key (for example: status)")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Add Key" }))
+    expect(screen.getByPlaceholderText("query key (for example: status)")).toBeInTheDocument()
   })
 
   it("applies selected case query to preview url", async () => {
@@ -479,6 +498,51 @@ describe("ResourceDetailPage", () => {
     })
   })
 
+  it("saves case with zero query match conditions", async () => {
+    const queryClient = new QueryClient()
+    saveResponseMutateAsync.mockResolvedValue({})
+    resourceDetailData.routePath = "/users/{id}"
+    resourceDetailData.rules = [
+      {
+        httpMethod: "GET",
+        routePath: "/users/{id}",
+        responseShape: "single",
+        responseTemplate: { user: { name: "Tom", no: 0 } },
+        fallbackCase: { responseTemplate: { user: { name: "Tom", no: 0 } } },
+        cases: [],
+        version: 1,
+      },
+    ]
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+    fireEvent.change(screen.getByLabelText(/case path value/), {
+      target: { value: "1" },
+    })
+    fireEvent.change(screen.getByLabelText(/case template/), {
+      target: { value: '{"user":{"name":"ByPath","no":1}}' },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save Response" }))
+
+    await waitFor(() => {
+      expect(saveResponseMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cases: [
+            expect.objectContaining({
+              conditions: [],
+              pathConditions: [{ pathParam: "id", pathValue: "1" }],
+            }),
+          ],
+        }),
+      )
+    })
+  })
+
   it("blocks save when case path match value is empty", async () => {
     const queryClient = new QueryClient()
     saveResponseMutateAsync.mockResolvedValue({})
@@ -576,18 +640,14 @@ describe("ResourceDetailPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
 
     const nameInputs = screen.getAllByLabelText(/case name/)
-    const queryKeyInputs = screen.getAllByLabelText(/case query key/)
-    const queryValueInputs = screen.getAllByLabelText(/case query value/)
     const templateInputs = screen.getAllByLabelText(/case template/)
 
     fireEvent.change(nameInputs[0], { target: { value: "Active Case" } })
-    fireEvent.change(queryKeyInputs[0], { target: { value: "status" } })
-    fireEvent.change(queryValueInputs[0], { target: { value: "active" } })
+    setCaseCondition(0, "status", "active")
     fireEvent.change(templateInputs[0], { target: { value: '{"name":"Active"}' } })
 
     fireEvent.change(nameInputs[1], { target: { value: "Inactive Case" } })
-    fireEvent.change(queryKeyInputs[1], { target: { value: "status" } })
-    fireEvent.change(queryValueInputs[1], { target: { value: "inactive" } })
+    setCaseCondition(1, "status", "inactive")
     fireEvent.change(templateInputs[1], { target: { value: '{"name":"Inactive"}' } })
 
     fireEvent.click(screen.getAllByRole("button", { name: /move case down/i })[0])
@@ -744,16 +804,12 @@ describe("ResourceDetailPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
     fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
 
-    const queryKeyInputs = screen.getAllByLabelText(/case query key/)
-    const queryValueInputs = screen.getAllByLabelText(/case query value/)
     const templateInputs = screen.getAllByLabelText(/case template/)
 
-    fireEvent.change(queryKeyInputs[0], { target: { value: "status" } })
-    fireEvent.change(queryValueInputs[0], { target: { value: "active" } })
+    setCaseCondition(0, "status", "active")
     fireEvent.change(templateInputs[0], { target: { value: '{"name":"A"}' } })
 
-    fireEvent.change(queryKeyInputs[1], { target: { value: "status" } })
-    fireEvent.change(queryValueInputs[1], { target: { value: "active" } })
+    setCaseCondition(1, "status", "active")
     fireEvent.change(templateInputs[1], { target: { value: '{"name":"B"}' } })
 
     fireEvent.click(screen.getByRole("button", { name: "Save Response" }))
@@ -762,9 +818,58 @@ describe("ResourceDetailPage", () => {
       await screen.findByText("Duplicate conditional cases are not allowed."),
     ).toBeInTheDocument()
     expect(
-      screen.getByText("Duplicate condition set. Another case already uses the same conditions."),
+      screen.getByText("Duplicate condition set. Another case already uses the same query/path match."),
     ).toBeInTheDocument()
     expect(saveResponseMutateAsync).not.toHaveBeenCalled()
+  })
+
+  it("allows same query conditions when path match is different", async () => {
+    const queryClient = new QueryClient()
+    saveResponseMutateAsync.mockResolvedValue({})
+    resourceDetailData.routePath = "/user/{id}"
+    resourceDetailData.rules = [
+      {
+        httpMethod: "GET",
+        routePath: "/user/{id}",
+        responseShape: "single",
+        responseTemplate: { user: { name: "Tom", no: 0 } },
+        fallbackCase: { responseTemplate: { user: { name: "Tom", no: 0 } } },
+        cases: [],
+        version: 1,
+      },
+    ]
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    defineQueryKeys(["status"])
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+
+    setCaseCondition(0, "status", "active")
+    setCaseCondition(1, "status", "active")
+    fireEvent.change(screen.getAllByLabelText(/case path value/)[0], {
+      target: { value: "1" },
+    })
+    fireEvent.change(screen.getAllByLabelText(/case path value/)[1], {
+      target: { value: "2" },
+    })
+    fireEvent.change(screen.getAllByLabelText(/case template/)[0], {
+      target: { value: '{"name":"A"}' },
+    })
+    fireEvent.change(screen.getAllByLabelText(/case template/)[1], {
+      target: { value: '{"name":"B"}' },
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "Save Response" }))
+
+    await waitFor(() => {
+      expect(saveResponseMutateAsync).toHaveBeenCalled()
+    })
+    expect(screen.queryByText("Duplicate conditional cases are not allowed.")).not.toBeInTheDocument()
   })
 
   it("blocks save when required query key is missing in a case", async () => {

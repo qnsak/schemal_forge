@@ -128,6 +128,9 @@ function normalizeCaseConditions(
     queryKey: string
     queryValue: string
   }>,
+  options?: {
+    allowEmpty?: boolean
+  },
 ): ParsedCaseConditions {
   const normalizedConditions: Array<{
     queryKey: string
@@ -155,7 +158,7 @@ function normalizeCaseConditions(
     })
   }
 
-  if (normalizedConditions.length === 0) {
+  if (!options?.allowEmpty && normalizedConditions.length === 0) {
     return { ok: false, error: "At least one query condition is required." }
   }
 
@@ -181,10 +184,11 @@ function normalizeQueryStringForUrl(queryString: string): string {
 }
 
 function serializePreviewCaseQuery(responseCase: AdminResourceDetailRuleCase): string {
-  const conditions =
-    responseCase.conditions && responseCase.conditions.length > 0
-      ? responseCase.conditions
-      : [{ queryKey: responseCase.queryKey, queryValue: responseCase.queryValue }]
+  const conditions = responseCase.conditions && responseCase.conditions.length > 0
+    ? responseCase.conditions
+    : responseCase.queryKey.trim() && responseCase.queryValue.trim()
+      ? [{ queryKey: responseCase.queryKey, queryValue: responseCase.queryValue }]
+      : []
 
   return serializeQueryConditions(
     conditions.map((condition) => ({
@@ -254,6 +258,7 @@ function buildCasePreviewState(
         queryKey: condition.queryKey,
         queryValue: condition.queryValue,
       })),
+      { allowEmpty: true },
     )
     if (!parsedConditions.ok) {
       caseEvaluations.push({
@@ -312,7 +317,10 @@ function buildCasePreviewState(
     caseEvaluations.push({
       casePriority: responseCase.priority,
       result: "matched",
-      conditionText: serializeQueryConditions(parsedConditions.conditions),
+      conditionText:
+        parsedConditions.conditions.length > 0
+          ? serializeQueryConditions(parsedConditions.conditions)
+          : "(no query match)",
       actualValues: [],
     })
     return true
@@ -328,12 +336,15 @@ function buildCasePreviewState(
       caseEvaluations.push({
         casePriority: item.priority,
         result: "skipped-after-match",
-        conditionText: serializeQueryConditions(
-          item.conditions.map((condition) => ({
-            queryKey: condition.queryKey,
-            queryValue: condition.queryValue,
-          })),
-        ),
+        conditionText:
+          item.conditions.length > 0
+            ? serializeQueryConditions(
+                item.conditions.map((condition) => ({
+                  queryKey: condition.queryKey,
+                  queryValue: condition.queryValue,
+                })),
+              )
+            : "(no query match)",
         actualValues: [],
       })
     }
@@ -345,12 +356,15 @@ function buildCasePreviewState(
       return {
         matchedCase: {
           priority: matchedCase.priority,
-          conditionText: serializeQueryConditions(
-            matchedCase.conditions.map((condition) => ({
-              queryKey: condition.queryKey,
-              queryValue: condition.queryValue,
-            })),
-          ),
+          conditionText:
+            matchedCase.conditions.length > 0
+              ? serializeQueryConditions(
+                  matchedCase.conditions.map((condition) => ({
+                    queryKey: condition.queryKey,
+                    queryValue: condition.queryValue,
+                  })),
+                )
+              : "(no query match)",
         },
         effectiveTemplateText: null,
         error: `Case ${matchedCase.priority}: ${matchedTemplate.error}`,
@@ -361,12 +375,15 @@ function buildCasePreviewState(
     return {
       matchedCase: {
         priority: matchedCase.priority,
-        conditionText: serializeQueryConditions(
-          matchedCase.conditions.map((condition) => ({
-            queryKey: condition.queryKey,
-            queryValue: condition.queryValue,
-          })),
-        ),
+        conditionText:
+          matchedCase.conditions.length > 0
+            ? serializeQueryConditions(
+                matchedCase.conditions.map((condition) => ({
+                  queryKey: condition.queryKey,
+                  queryValue: condition.queryValue,
+                })),
+              )
+            : "(no query match)",
       },
       effectiveTemplateText: JSON.stringify(matchedTemplate.value, null, 2),
       error: null,
@@ -398,6 +415,7 @@ function buildCaseQueryExample(responseCase: EditableResponseCase): string {
       queryKey: condition.queryKey,
       queryValue: condition.queryValue,
     })),
+    { allowEmpty: true },
   )
   return parsed.ok ? serializeQueryConditions(parsed.conditions) : ""
 }
@@ -564,13 +582,7 @@ export function ResourceDetailPage() {
   const [copiedCaseId, setCopiedCaseId] = useState<string | null>(null)
   const [responseTemplateDirty, setResponseTemplateDirty] = useState(false)
   const [responseCases, setResponseCases] = useState<EditableResponseCase[]>([])
-  const [queryKeyDefinitions, setQueryKeyDefinitions] = useState<EditableQueryKeyDefinition[]>([
-    {
-      id: "query-key-1",
-      key: "",
-      required: false,
-    },
-  ])
+  const [queryKeyDefinitions, setQueryKeyDefinitions] = useState<EditableQueryKeyDefinition[]>([])
   const [pathParamEditors, setPathParamEditors] = useState<EditablePathParam[]>([])
   const [savedResponseSnapshot, setSavedResponseSnapshot] = useState("")
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null)
@@ -797,13 +809,15 @@ export function ResourceDetailPage() {
                   queryKey: condition.queryKey,
                   queryValue: condition.queryValue,
                 }))
-              : [
-                  {
-                    id: `case-${responseCase.priority}-${index}-condition-0`,
-                    queryKey: responseCase.queryKey,
-                    queryValue: responseCase.queryValue,
-                  },
-                ],
+              : responseCase.queryKey.trim() && responseCase.queryValue.trim()
+                ? [
+                    {
+                      id: `case-${responseCase.priority}-${index}-condition-0`,
+                      queryKey: responseCase.queryKey,
+                      queryValue: responseCase.queryValue,
+                    },
+                  ]
+                : [],
           pathConditions:
             responseCase.pathConditions && responseCase.pathConditions.length > 0
               ? ensureCasePathConditions(
@@ -843,13 +857,7 @@ export function ResourceDetailPage() {
           ? apiQueryKeyDefinitions
           : derivedQueryKeyDefinitions.length > 0
             ? derivedQueryKeyDefinitions
-          : [
-              {
-                id: "query-key-1",
-                key: "",
-                required: false,
-              },
-            ]
+          : []
 
       setFallbackTemplateText(templateText)
       setResponseShape(savedResponseRule.responseShape)
@@ -875,13 +883,7 @@ export function ResourceDetailPage() {
     const templateText = JSON.stringify(defaultTemplate, null, 2)
     setFallbackTemplateText(templateText)
     setResponseCases([])
-    setQueryKeyDefinitions([
-      {
-        id: "query-key-1",
-        key: "",
-        required: false,
-      },
-    ])
+    setQueryKeyDefinitions([])
     setQueryKeyError(null)
     setCaseValidationErrors({})
     setSavedResponseSnapshot(
@@ -1154,7 +1156,6 @@ export function ResourceDetailPage() {
 
   function addResponseCase() {
     setCaseValidationErrors({})
-    const firstQueryKey = queryKeyDefinitions.map((definition) => definition.key.trim()).find(Boolean) ?? ""
     setResponseCases((prev) =>
       reindexResponseCases([
         ...prev,
@@ -1162,13 +1163,7 @@ export function ResourceDetailPage() {
           id: `response-case-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           priority: prev.length + 1,
           name: `Case ${prev.length + 1}`,
-          conditions: [
-            {
-              id: `response-case-${Date.now()}-${Math.random().toString(36).slice(2, 6)}-condition-0`,
-              queryKey: firstQueryKey,
-              queryValue: "",
-            },
-          ],
+          conditions: [],
           pathConditions: ensureCasePathConditions(detectedPathParamNames, []),
           templateText: fallbackTemplateText || "{}",
         },
@@ -1252,10 +1247,7 @@ export function ResourceDetailPage() {
         responseCase.id === caseId
           ? {
               ...responseCase,
-              conditions:
-                responseCase.conditions.length === 1
-                  ? responseCase.conditions
-                  : responseCase.conditions.filter((condition) => condition.id !== conditionId),
+              conditions: responseCase.conditions.filter((condition) => condition.id !== conditionId),
             }
           : responseCase,
       ),
@@ -1389,16 +1381,6 @@ export function ResourceDetailPage() {
     }
 
     setQueryKeyDefinitions((prev) => {
-      if (prev.length === 1) {
-        return [
-          {
-            id: prev[0]?.id ?? "query-key-1",
-            key: "",
-            required: false,
-          },
-        ]
-      }
-
       return prev.filter((item) => item.id !== id)
     })
   }
@@ -1511,7 +1493,7 @@ export function ResourceDetailPage() {
     const nextCaseValidationErrors: Record<string, string> = {}
 
     const normalizedResponseCases = reindexResponseCases(responseCases)
-    const seenCaseConditionSets = new Set<string>()
+    const seenCaseMatcherSets = new Set<string>()
 
     for (const responseCase of normalizedResponseCases) {
       const normalizedName = responseCase.name.trim() || `Case ${responseCase.priority}`
@@ -1520,6 +1502,7 @@ export function ResourceDetailPage() {
           queryKey: condition.queryKey,
           queryValue: condition.queryValue,
         })),
+        { allowEmpty: true },
       )
 
       if (!parsedConditions.ok) {
@@ -1601,14 +1584,29 @@ export function ResourceDetailPage() {
         conditionPairSet.add(pairKey)
       }
 
-      const caseConditionSetKey = [...conditionPairSet].sort().join("\u0001")
-      if (seenCaseConditionSets.has(caseConditionSetKey)) {
-        nextCaseValidationErrors[responseCase.id] = "Duplicate condition set. Another case already uses the same conditions."
+      const pathConditionPairSet = new Set<string>()
+      for (const pathCondition of normalizedPathConditions) {
+        const pairKey = `${pathCondition.pathParam}\u0000${pathCondition.pathValue}`
+        if (pathConditionPairSet.has(pairKey)) {
+          nextCaseValidationErrors[responseCase.id] = "Duplicate path conditions inside the same case are not allowed."
+          setCaseValidationErrors(nextCaseValidationErrors)
+          setResponseError("Duplicate path conditions inside a case are not allowed.")
+          return
+        }
+        pathConditionPairSet.add(pairKey)
+      }
+
+      const caseMatcherSetKey = [
+        [...conditionPairSet].sort().join("\u0001"),
+        [...pathConditionPairSet].sort().join("\u0001"),
+      ].join("\u0002")
+      if (seenCaseMatcherSets.has(caseMatcherSetKey)) {
+        nextCaseValidationErrors[responseCase.id] = "Duplicate condition set. Another case already uses the same query/path match."
         setCaseValidationErrors(nextCaseValidationErrors)
         setResponseError("Duplicate conditional cases are not allowed.")
         return
       }
-      seenCaseConditionSets.add(caseConditionSetKey)
+      seenCaseMatcherSets.add(caseMatcherSetKey)
 
       let parsedCaseTemplate: unknown
 
@@ -2338,6 +2336,7 @@ export function ResourceDetailPage() {
                         queryKey: condition.queryKey,
                         queryValue: condition.queryValue,
                       })),
+                      { allowEmpty: true },
                     )
                     const rowStatus = caseValidationErrors[responseCase.id]
                       ? "Error"
@@ -2417,68 +2416,75 @@ export function ResourceDetailPage() {
                                 </Button>
                               </div>
                               <div className="space-y-2">
-                                {responseCase.conditions.map((condition) => (
-                                  <div
-                                    key={condition.id}
-                                    className="grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
-                                  >
-                                    <select
-                                      value={condition.queryKey}
-                                      onChange={(event) =>
-                                        updateResponseCondition(
-                                          responseCase.id,
-                                          condition.id,
-                                          "queryKey",
-                                          event.target.value,
-                                        )
-                                      }
-                                      aria-label={`case query key ${responseCase.id}-${condition.id}`}
-                                      className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                {responseCase.conditions.length === 0 ? (
+                                  <p className="text-xs text-muted-foreground">
+                                    No query conditions. This case does not filter by query.
+                                  </p>
+                                ) : (
+                                  responseCase.conditions.map((condition) => (
+                                    <div
+                                      key={condition.id}
+                                      className="grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
                                     >
-                                      <option value="">Select query key</option>
-                                      {queryKeyDefinitions
-                                        .map((definition) => definition.key.trim())
-                                        .filter(Boolean)
-                                        .map((option) => (
-                                          <option key={option} value={option}>
-                                            {option}
-                                          </option>
-                                        ))}
-                                    </select>
-                                    <input
-                                      type="text"
-                                      value={condition.queryValue}
-                                      onChange={(event) =>
-                                        updateResponseCondition(
-                                          responseCase.id,
-                                          condition.id,
-                                          "queryValue",
-                                          event.target.value,
-                                        )
-                                      }
-                                      placeholder="query value"
-                                      aria-label={`case query value ${responseCase.id}-${condition.id}`}
-                                      className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                                    />
-                                    <Button
-                                      type="button"
-                                      variant="outline"
-                                      size="sm"
-                                      onClick={() => removeResponseCondition(responseCase.id, condition.id)}
-                                      disabled={responseCase.conditions.length === 1}
-                                      aria-label={`remove condition ${responseCase.id}-${condition.id}`}
-                                      title="Remove Condition"
-                                    >
-                                      <X className="h-4 w-4" />
-                                    </Button>
-                                  </div>
-                                ))}
+                                      <select
+                                        value={condition.queryKey}
+                                        onChange={(event) =>
+                                          updateResponseCondition(
+                                            responseCase.id,
+                                            condition.id,
+                                            "queryKey",
+                                            event.target.value,
+                                          )
+                                        }
+                                        aria-label={`case query key ${responseCase.id}-${condition.id}`}
+                                        className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                      >
+                                        <option value="">Select query key</option>
+                                        {queryKeyDefinitions
+                                          .map((definition) => definition.key.trim())
+                                          .filter(Boolean)
+                                          .map((option) => (
+                                            <option key={option} value={option}>
+                                              {option}
+                                            </option>
+                                          ))}
+                                      </select>
+                                      <input
+                                        type="text"
+                                        value={condition.queryValue}
+                                        onChange={(event) =>
+                                          updateResponseCondition(
+                                            responseCase.id,
+                                            condition.id,
+                                            "queryValue",
+                                            event.target.value,
+                                          )
+                                        }
+                                        placeholder="query value"
+                                        aria-label={`case query value ${responseCase.id}-${condition.id}`}
+                                        className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                      />
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => removeResponseCondition(responseCase.id, condition.id)}
+                                        aria-label={`remove condition ${responseCase.id}-${condition.id}`}
+                                        title="Remove Condition"
+                                      >
+                                        <X className="h-4 w-4" />
+                                      </Button>
+                                    </div>
+                                  ))
+                                )}
                               </div>
                               <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                                 <span>Query String:</span>
                                 <span className="font-mono text-foreground">
                                   {queryValidation.ok
-                                    ? serializeQueryConditions(queryValidation.conditions)
+                                    ? queryValidation.conditions.length > 0
+                                      ? serializeQueryConditions(queryValidation.conditions)
+                                      : "(none)"
                                     : "-"}
                                 </span>
                               </div>

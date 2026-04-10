@@ -51,9 +51,9 @@ public sealed class ResponseCase
             throw new ArgumentException("Priority must be zero or greater.", nameof(priority));
         }
 
-        if (conditions is null || conditions.Count == 0)
+        if (conditions is null)
         {
-            throw new ArgumentException("At least one condition is required.", nameof(conditions));
+            throw new ArgumentNullException(nameof(conditions));
         }
 
         ValidateTemplateShape(responseShape, responseTemplate);
@@ -92,9 +92,9 @@ public sealed class ResponseCase
 
     public IReadOnlyCollection<ResponseCasePathCondition> PathConditions { get; }
 
-    public string QueryKey => Conditions.First().QueryKey;
+    public string QueryKey => Conditions.FirstOrDefault()?.QueryKey ?? string.Empty;
 
-    public string QueryValue => Conditions.First().QueryValue;
+    public string QueryValue => Conditions.FirstOrDefault()?.QueryValue ?? string.Empty;
 
     public JsonElement ResponseTemplate { get; }
 

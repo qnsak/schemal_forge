@@ -288,10 +288,16 @@ public sealed class ResourceAdminService
                 .ToArray();
         }
 
-        return new[]
+        if (!string.IsNullOrWhiteSpace(responseCase.QueryKey) &&
+            !string.IsNullOrWhiteSpace(responseCase.QueryValue))
         {
-            new ResponseCaseCondition(responseCase.QueryKey, responseCase.QueryValue),
-        };
+            return new[]
+            {
+                new ResponseCaseCondition(responseCase.QueryKey, responseCase.QueryValue),
+            };
+        }
+
+        return Array.Empty<ResponseCaseCondition>();
     }
 
     private static IReadOnlyCollection<ResponseCasePathCondition> MapResponseCasePathConditions(

@@ -428,6 +428,49 @@ public sealed class ResourceAdminServiceTests
     }
 
     [Fact]
+    public async Task should_save_response_case_without_query_conditions()
+    {
+        var repository = new InMemoryResourceDefinitionRepository();
+        var service = new ResourceAdminService(repository);
+
+        var resource = await service.CreateAsync(new CreateResourceCommand("/profiles/{id}"), CancellationToken.None);
+
+        await service.SaveResponseAsync(
+            new SaveResponseCommand(
+                resource.Id,
+                "/profiles/{id}",
+                ResponseShapes.Single,
+                new SaveResponseFallbackCaseCommand(
+                    JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Default\"}")),
+                Array.Empty<SaveResponseQueryKeyDefinitionCommand>(),
+                new[]
+                {
+                    new SaveResponseCaseCommand(
+                        1,
+                        string.Empty,
+                        string.Empty,
+                        JsonSerializer.Deserialize<JsonElement>("{\"name\":\"ByPath\"}"),
+                        Array.Empty<SaveResponseCaseConditionCommand>(),
+                        "By Path",
+                        new[]
+                        {
+                            new SaveResponseCasePathConditionCommand("id", "1"),
+                        }),
+                },
+                null),
+            CancellationToken.None);
+
+        var detail = await service.GetByIdAsync(resource.Id, CancellationToken.None);
+        Assert.NotNull(detail);
+        var rule = Assert.Single(detail.Rules);
+        var responseCase = Assert.Single(rule.Cases);
+        Assert.Empty(responseCase.Conditions);
+        var pathCondition = Assert.Single(responseCase.PathConditions);
+        Assert.Equal("id", pathCondition.PathParam);
+        Assert.Equal("1", pathCondition.PathValue);
+    }
+
+    [Fact]
     public async Task should_reject_save_response_when_expected_version_conflicts()
     {
         var repository = new InMemoryResourceDefinitionRepository();
