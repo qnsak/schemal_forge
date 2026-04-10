@@ -560,7 +560,7 @@ function resolveRouteTemplate(
 }
 
 export function ResourceDetailPage() {
-  const { resourceId } = useParams({ from: "/resources/$resourceId" })
+  const { resourceId } = useParams({ from: "/$resourceId" })
 
   const resourcesQuery = useAdminResourcesQuery()
   const resourceDetailQuery = useAdminResourceDetailQuery(resourceId)
@@ -1802,7 +1802,7 @@ export function ResourceDetailPage() {
       <section className="rounded-[28px] border border-border bg-card/90 p-8 shadow-sm">
         <p className="text-sm text-destructive">Resource not found or failed to load.</p>
         <Link
-          to="/resources"
+          to="/"
           className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-4")}
         >
           Back to Resources
@@ -1821,7 +1821,7 @@ export function ResourceDetailPage() {
             </p>
             <h3 className="mt-2 text-3xl font-semibold text-foreground">{selectedResource.routePath}</h3>
           </div>
-          <Link to="/resources" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
+          <Link to="/" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
             Back to Resources
           </Link>
         </div>

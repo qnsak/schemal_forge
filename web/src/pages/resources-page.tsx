@@ -6,7 +6,7 @@ import { useAdminResourcesQuery, useCreateAdminResourceMutation } from "@/hooks/
 import { ApiError } from "@/lib/api/admin-resources"
 import { cn } from "@/lib/utils"
 
-const resourceColumns = ["Route", "Fields", "Records", "Rules", "Status", "Action"] as const
+const resourceColumns = ["Method", "Path", "Cases", "Fields", "Status", "Action"] as const
 
 export function ResourcesPage() {
   const [routePath, setRoutePath] = useState("")
@@ -59,10 +59,10 @@ export function ResourcesPage() {
           Resources
         </p>
         <h3 className="mt-3 text-3xl font-semibold text-foreground">
-          Admin resource workspace
+          Mock Endpoint Workspace
         </h3>
         <p className="mt-4 max-w-3xl text-base leading-7 text-muted-foreground">
-          Create resources from the control plane and inspect current route-level schema status.
+          Create and configure mock API endpoints. Each endpoint supports fallback response and conditional cases.
         </p>
 
         <form className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-start" onSubmit={handleCreateResource}>
@@ -152,23 +152,23 @@ export function ResourcesPage() {
             {!resourcesQuery.isLoading && !resourcesQuery.isError && resources.length === 0 ? (
               <tr className="bg-card/70">
                 <td colSpan={resourceColumns.length} className="px-6 py-4 text-sm text-muted-foreground">
-                  No resources yet. Create one to start.
+                  No mock endpoints yet. Create your first one, for example <code>/users/{"{id}"}</code>.
                 </td>
               </tr>
             ) : null}
             {!resourcesQuery.isLoading && !resourcesQuery.isError
               ? resources.map((resource) => (
                   <tr key={resource.id} className="bg-card/70">
+                    <td className="px-6 py-4 text-sm text-foreground">GET</td>
                     <td className="px-6 py-4 text-sm text-foreground">{resource.routePath}</td>
-                    <td className="px-6 py-4 text-sm text-muted-foreground">{resource.fieldCount}</td>
-                    <td className="px-6 py-4 text-sm text-muted-foreground">{resource.recordCount}</td>
                     <td className="px-6 py-4 text-sm text-muted-foreground">{resource.ruleCount}</td>
+                    <td className="px-6 py-4 text-sm text-muted-foreground">{resource.fieldCount}</td>
                     <td className="px-6 py-4 text-sm text-muted-foreground">
                       {resource.ruleCount > 0 ? "Configured" : "Draft"}
                     </td>
                     <td className="px-6 py-4 text-right text-sm">
                       <Link
-                        to="/resources/$resourceId"
+                        to="/$resourceId"
                         params={{ resourceId: resource.id }}
                         className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
                       >
