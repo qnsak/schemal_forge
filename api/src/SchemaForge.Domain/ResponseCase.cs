@@ -16,6 +16,7 @@ public sealed class ResponseCase
             priority,
             name,
             new[] { new ResponseCaseCondition(queryKey, queryValue) },
+            null,
             responseTemplate,
             responseShape)
     {
@@ -31,6 +32,7 @@ public sealed class ResponseCase
             priority,
             null,
             new[] { new ResponseCaseCondition(queryKey, queryValue) },
+            null,
             responseTemplate,
             responseShape)
     {
@@ -40,6 +42,7 @@ public sealed class ResponseCase
         int priority,
         string? name,
         IReadOnlyCollection<ResponseCaseCondition> conditions,
+        IReadOnlyCollection<ResponseCasePathCondition>? pathConditions,
         JsonElement responseTemplate,
         string responseShape)
     {
@@ -58,7 +61,27 @@ public sealed class ResponseCase
         Priority = priority;
         Name = string.IsNullOrWhiteSpace(name) ? string.Empty : name.Trim();
         Conditions = conditions.ToArray();
+        PathConditions = (pathConditions ?? Array.Empty<ResponseCasePathCondition>()).ToArray();
         ResponseTemplate = responseTemplate.Clone();
+    }
+
+    public ResponseCase(
+        int priority,
+        string? name,
+        IReadOnlyCollection<ResponseCaseCondition> conditions,
+        JsonElement responseTemplate,
+        string responseShape)
+        : this(priority, name, conditions, null, responseTemplate, responseShape)
+    {
+    }
+
+    public ResponseCase(
+        int priority,
+        IReadOnlyCollection<ResponseCaseCondition> conditions,
+        JsonElement responseTemplate,
+        string responseShape)
+        : this(priority, null, conditions, null, responseTemplate, responseShape)
+    {
     }
 
     public int Priority { get; }
@@ -67,17 +90,30 @@ public sealed class ResponseCase
 
     public IReadOnlyCollection<ResponseCaseCondition> Conditions { get; }
 
+    public IReadOnlyCollection<ResponseCasePathCondition> PathConditions { get; }
+
     public string QueryKey => Conditions.First().QueryKey;
 
     public string QueryValue => Conditions.First().QueryValue;
 
     public JsonElement ResponseTemplate { get; }
 
-    public bool Matches(IReadOnlyDictionary<string, IReadOnlyCollection<string>> query)
+    public bool Matches(
+        IReadOnlyDictionary<string, IReadOnlyCollection<string>> query,
+        IReadOnlyDictionary<string, string> pathParams)
     {
-        return Conditions.All(condition =>
+        var queryMatched = Conditions.All(condition =>
             query.TryGetValue(condition.QueryKey, out var values) &&
             values.Any(value => string.Equals(value, condition.QueryValue, StringComparison.Ordinal)));
+
+        if (!queryMatched)
+        {
+            return false;
+        }
+
+        return PathConditions.All(condition =>
+            pathParams.TryGetValue(condition.PathParam, out var value) &&
+            string.Equals(value, condition.PathValue, StringComparison.Ordinal));
     }
 
     private static void ValidateTemplateShape(string responseShape, JsonElement template)

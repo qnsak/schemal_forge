@@ -138,4 +138,48 @@ public sealed class ResponseRuleTests
         var caseItem = Assert.Single(rule.ResponseCases);
         Assert.Equal("Active Case", caseItem.Name);
     }
+
+    [Fact]
+    public void should_reject_case_when_path_param_is_not_defined_in_route()
+    {
+        var template = JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Default\"}");
+        var cases = new[]
+        {
+            new ResponseCase(
+                1,
+                "By User",
+                new[] { new ResponseCaseCondition("status", "active") },
+                new[] { new ResponseCasePathCondition("userId", "1") },
+                JsonSerializer.Deserialize<JsonElement>("{\"name\":\"A\"}"),
+                ResponseShapes.Single),
+        };
+
+        var action = () => new ResponseRule("GET", "/profiles/{id}", ResponseShapes.Single, template, cases);
+
+        Assert.Throws<ArgumentException>(action);
+    }
+
+    [Fact]
+    public void should_reject_case_when_path_param_is_duplicated()
+    {
+        var template = JsonSerializer.Deserialize<JsonElement>("{\"name\":\"Default\"}");
+        var cases = new[]
+        {
+            new ResponseCase(
+                1,
+                "By User",
+                new[] { new ResponseCaseCondition("status", "active") },
+                new[]
+                {
+                    new ResponseCasePathCondition("id", "1"),
+                    new ResponseCasePathCondition("id", "2"),
+                },
+                JsonSerializer.Deserialize<JsonElement>("{\"name\":\"A\"}"),
+                ResponseShapes.Single),
+        };
+
+        var action = () => new ResponseRule("GET", "/profiles/{id}", ResponseShapes.Single, template, cases);
+
+        Assert.Throws<ArgumentException>(action);
+    }
 }

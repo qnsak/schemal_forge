@@ -11,7 +11,8 @@ public sealed class ResponseRule
         JsonElement? responseTemplate = null,
         IReadOnlyCollection<ResponseCase>? responseCases = null,
         int version = 1,
-        IReadOnlyCollection<ResponseQueryKeyDefinition>? queryKeyDefinitions = null)
+        IReadOnlyCollection<ResponseQueryKeyDefinition>? queryKeyDefinitions = null,
+        IReadOnlyCollection<ResponsePathParamDefinition>? pathParamDefinitions = null)
     {
         if (string.IsNullOrWhiteSpace(httpMethod))
         {
@@ -35,6 +36,7 @@ public sealed class ResponseRule
 
         var cases = responseCases ?? Array.Empty<ResponseCase>();
         var keyDefinitions = queryKeyDefinitions ?? Array.Empty<ResponseQueryKeyDefinition>();
+        var paramDefinitions = pathParamDefinitions ?? Array.Empty<ResponsePathParamDefinition>();
         var duplicatePriority = cases
             .GroupBy(responseCase => responseCase.Priority)
             .FirstOrDefault(group => group.Count() > 1);
@@ -53,6 +55,16 @@ public sealed class ResponseRule
             throw new ArgumentException(
                 $"Response query key '{duplicateKeyDefinition.Key}' is duplicated.",
                 nameof(queryKeyDefinitions));
+        }
+
+        var duplicatePathParamDefinition = paramDefinitions
+            .GroupBy(definition => definition.Name, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(group => group.Count() > 1);
+        if (duplicatePathParamDefinition is not null)
+        {
+            throw new ArgumentException(
+                $"Response path param '{duplicatePathParamDefinition.Key}' is duplicated.",
+                nameof(pathParamDefinitions));
         }
 
         if (keyDefinitions.Count > 0)
@@ -108,6 +120,42 @@ public sealed class ResponseRule
 
         var normalizedRoutePath = RouteTemplate.Normalize(routePath);
         RouteTemplate.Validate(normalizedRoutePath, nameof(routePath));
+        var routePathParamNames = ExtractPathParamNames(normalizedRoutePath);
+
+        foreach (var responseCase in cases)
+        {
+            var unknownCasePathParam = responseCase.PathConditions
+                .Select(condition => condition.PathParam)
+                .FirstOrDefault(pathParam => !routePathParamNames.Contains(pathParam));
+            if (!string.IsNullOrWhiteSpace(unknownCasePathParam))
+            {
+                throw new ArgumentException(
+                    $"Case {responseCase.Priority} uses undefined path param '{unknownCasePathParam}'.",
+                    nameof(responseCases));
+            }
+
+            var duplicateCasePathParam = responseCase.PathConditions
+                .Select(condition => condition.PathParam)
+                .GroupBy(pathParam => pathParam, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault(group => group.Count() > 1)?
+                .Key;
+            if (!string.IsNullOrWhiteSpace(duplicateCasePathParam))
+            {
+                throw new ArgumentException(
+                    $"Case {responseCase.Priority} has duplicate path param '{duplicateCasePathParam}'.",
+                    nameof(responseCases));
+            }
+        }
+
+        var unknownPathParamDefinition = paramDefinitions
+            .Select(definition => definition.Name)
+            .FirstOrDefault(paramName => !routePathParamNames.Contains(paramName));
+        if (!string.IsNullOrWhiteSpace(unknownPathParamDefinition))
+        {
+            throw new ArgumentException(
+                $"Path param definition '{unknownPathParamDefinition}' is not present in route path '{normalizedRoutePath}'.",
+                nameof(pathParamDefinitions));
+        }
 
         HttpMethod = httpMethod.ToUpperInvariant();
         RoutePath = normalizedRoutePath;
@@ -115,6 +163,7 @@ public sealed class ResponseRule
         ResponseTemplate = responseTemplate?.Clone();
         ResponseCases = cases.OrderBy(responseCase => responseCase.Priority).ToArray();
         QueryKeyDefinitions = keyDefinitions.ToArray();
+        PathParamDefinitions = paramDefinitions.ToArray();
         Version = version;
     }
 
@@ -130,6 +179,8 @@ public sealed class ResponseRule
 
     public IReadOnlyCollection<ResponseQueryKeyDefinition> QueryKeyDefinitions { get; }
 
+    public IReadOnlyCollection<ResponsePathParamDefinition> PathParamDefinitions { get; }
+
     public int Version { get; }
     private static void ValidateTemplateShape(string responseShape, JsonElement template)
     {
@@ -142,5 +193,16 @@ public sealed class ResponseRule
         {
             throw new ArgumentException("List response shape requires an array template.", nameof(template));
         }
+    }
+
+    private static IReadOnlySet<string> ExtractPathParamNames(string routePath)
+    {
+        return routePath
+            .Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(segment => segment.StartsWith("{", StringComparison.Ordinal)
+                && segment.EndsWith("}", StringComparison.Ordinal)
+                && segment.Length > 2)
+            .Select(segment => segment[1..^1])
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 }

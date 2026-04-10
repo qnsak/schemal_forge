@@ -43,6 +43,11 @@ const {
       fallbackCase?: {
         responseTemplate: unknown
       }
+      pathParamDefinitions?: Array<{
+        name: string
+        valueType: "string" | "number" | "uuid"
+        example?: string | null
+      }>
       cases: Array<{
         priority: number
         name?: string
@@ -71,10 +76,10 @@ vi.mock("@/hooks/use-admin-resources", () => ({
     data: [
       {
         id: "resource-hello",
-        routePath: "/hello",
-        fieldCount: 1,
-        recordCount: 1,
-        ruleCount: 1,
+        routePath: resourceDetailData.routePath,
+        fieldCount: resourceDetailData.fields.length,
+        recordCount: resourceDetailData.records.length,
+        ruleCount: resourceDetailData.rules.length,
       },
     ],
   }),
@@ -130,6 +135,7 @@ describe("ResourceDetailPage", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    resourceDetailData.routePath = "/hello"
     resourceDetailData.fields = [{ name: "user", fieldType: "object", parentName: null }]
     resourceDetailData.records = [{ user: { name: "Tom", no: "001" } }]
     resourceDetailData.rules = [
@@ -224,6 +230,69 @@ describe("ResourceDetailPage", () => {
     })
   })
 
+  it("replaces path params in preview url", async () => {
+    const queryClient = new QueryClient()
+    resourceDetailData.routePath = "/users/{id}"
+    resourceDetailData.rules = [
+      {
+        httpMethod: "GET",
+        routePath: "/users/{id}",
+        responseShape: "single",
+        responseTemplate: { id: 1, name: "Tom" },
+        fallbackCase: { responseTemplate: { id: 1, name: "Tom" } },
+        cases: [],
+        version: 1,
+      },
+    ]
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.change(screen.getByLabelText("Path Param: id"), {
+      target: { value: "1" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Copy Mock URL" }))
+
+    await waitFor(() => {
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+        "http://localhost:5091/mock/users/1",
+      )
+    })
+    await waitFor(() => {
+      expect(previewMockResponse.mock.calls[0]?.[0]).toBe("/users/1")
+    })
+  })
+
+  it("blocks preview when required path params are missing", async () => {
+    const queryClient = new QueryClient()
+    resourceDetailData.routePath = "/users/{id}"
+    resourceDetailData.rules = [
+      {
+        httpMethod: "GET",
+        routePath: "/users/{id}",
+        responseShape: "single",
+        responseTemplate: { id: 1, name: "Tom" },
+        fallbackCase: { responseTemplate: { id: 1, name: "Tom" } },
+        cases: [],
+        version: 1,
+      },
+    ]
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview GET /mock" }))
+
+    expect(await screen.findByText("Path params required: id")).toBeInTheDocument()
+    expect(previewMockResponse).not.toHaveBeenCalled()
+  })
+
   it("submits managed fields as a full schema", async () => {
     const queryClient = new QueryClient()
     updateFieldsMutateAsync.mockResolvedValue({})
@@ -316,6 +385,7 @@ describe("ResourceDetailPage", () => {
           responseTemplate: [{ name: "", no: 0 }],
         },
         queryKeyDefinitions: [],
+        pathParamDefinitions: [],
         cases: [],
         expectedVersion: 1,
       })
@@ -357,6 +427,102 @@ describe("ResourceDetailPage", () => {
               responseTemplate: { user: { name: "Active", no: 1 } },
               conditions: [{ queryKey: "status", queryValue: "active" }],
             }),
+          ],
+        }),
+      )
+    })
+  })
+
+  it("saves case path conditions", async () => {
+    const queryClient = new QueryClient()
+    saveResponseMutateAsync.mockResolvedValue({})
+    resourceDetailData.routePath = "/users/{id}"
+    resourceDetailData.rules = [
+      {
+        httpMethod: "GET",
+        routePath: "/users/{id}",
+        responseShape: "single",
+        responseTemplate: { user: { name: "Tom", no: 0 } },
+        fallbackCase: { responseTemplate: { user: { name: "Tom", no: 0 } } },
+        cases: [],
+        version: 1,
+      },
+    ]
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    defineQueryKeys(["status"])
+    fireEvent.click(screen.getByRole("button", { name: "Add Case" }))
+    setCaseCondition(0, "status", "active")
+    fireEvent.click(screen.getByRole("button", { name: /add path condition/i }))
+    fireEvent.change(screen.getByLabelText(/case path param/), {
+      target: { value: "id" },
+    })
+    fireEvent.change(screen.getByLabelText(/case path value/), {
+      target: { value: "1" },
+    })
+    fireEvent.change(screen.getByLabelText(/case template/), {
+      target: { value: '{"user":{"name":"Active","no":1}}' },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save Response" }))
+
+    await waitFor(() => {
+      expect(saveResponseMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cases: [
+            expect.objectContaining({
+              pathConditions: [{ pathParam: "id", pathValue: "1" }],
+            }),
+          ],
+        }),
+      )
+    })
+  })
+
+  it("saves path param definitions", async () => {
+    const queryClient = new QueryClient()
+    saveResponseMutateAsync.mockResolvedValue({})
+    resourceDetailData.routePath = "/users/{id}"
+    resourceDetailData.rules = [
+      {
+        httpMethod: "GET",
+        routePath: "/users/{id}",
+        responseShape: "single",
+        responseTemplate: { user: { name: "Tom", no: 0 } },
+        fallbackCase: { responseTemplate: { user: { name: "Tom", no: 0 } } },
+        cases: [],
+        version: 1,
+      },
+    ]
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.change(screen.getByLabelText("path param type id"), {
+      target: { value: "number" },
+    })
+    fireEvent.change(screen.getByLabelText("path param example id"), {
+      target: { value: "1" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save Response" }))
+
+    await waitFor(() => {
+      expect(saveResponseMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          routePath: "/users/{id}",
+          pathParamDefinitions: [
+            {
+              name: "id",
+              valueType: "number",
+              example: "1",
+            },
           ],
         }),
       )

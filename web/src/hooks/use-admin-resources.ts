@@ -120,6 +120,7 @@ export function useSaveResponseMutation() {
       responseShape,
       fallbackCase,
       queryKeyDefinitions,
+      pathParamDefinitions,
       cases,
       expectedVersion,
     }: {
@@ -133,6 +134,11 @@ export function useSaveResponseMutation() {
         key: string
         required: boolean
       }[]
+      pathParamDefinitions: {
+        name: string
+        valueType: "string" | "number" | "uuid"
+        example?: string
+      }[]
       cases: {
         priority: number
         name?: string
@@ -143,6 +149,10 @@ export function useSaveResponseMutation() {
           queryKey: string
           queryValue: string
         }[]
+        pathConditions?: {
+          pathParam: string
+          pathValue: string
+        }[]
       }[]
       expectedVersion?: number
     }) =>
@@ -151,6 +161,7 @@ export function useSaveResponseMutation() {
         responseShape,
         fallbackCase,
         queryKeyDefinitions,
+        pathParamDefinitions,
         cases,
         expectedVersion,
       }),

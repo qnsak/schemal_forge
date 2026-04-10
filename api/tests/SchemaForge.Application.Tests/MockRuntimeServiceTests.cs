@@ -272,6 +272,55 @@ public sealed class MockRuntimeServiceTests
         Assert.Equal("Static", body.GetProperty("name").GetString());
     }
 
+    [Fact]
+    public async Task should_match_conditional_template_when_path_condition_matches()
+    {
+        var defaultTemplate = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>("{\"name\":\"Default\"}");
+        var caseTemplate = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>("{\"name\":\"One\"}");
+        var resource = new ResourceDefinition(
+            "/users/{id}",
+            new[] { new FieldDefinition("name") },
+            Array.Empty<RecordEntry>(),
+            new[]
+            {
+                new ResponseRule(
+                    "GET",
+                    "/users/{id}",
+                    ResponseShapes.Single,
+                    defaultTemplate,
+                    new[]
+                    {
+                        new ResponseCase(
+                            1,
+                            "By Id",
+                            new[] { new ResponseCaseCondition("status", "active") },
+                            new[] { new ResponseCasePathCondition("id", "1") },
+                            caseTemplate,
+                            ResponseShapes.Single),
+                    }),
+            });
+
+        var service = new MockRuntimeService(new StubMockWorldReader(resource));
+
+        var matched = await service.GetResponseAsync(
+            new GetMockResponseQuery(
+                "GET",
+                "/users/1",
+                new Dictionary<string, IReadOnlyCollection<string>> { ["status"] = new[] { "active" } }),
+            CancellationToken.None);
+        var matchedBody = Assert.IsType<System.Text.Json.JsonElement>(matched.Body);
+        Assert.Equal("One", matchedBody.GetProperty("name").GetString());
+
+        var fallback = await service.GetResponseAsync(
+            new GetMockResponseQuery(
+                "GET",
+                "/users/2",
+                new Dictionary<string, IReadOnlyCollection<string>> { ["status"] = new[] { "active" } }),
+            CancellationToken.None);
+        var fallbackBody = Assert.IsType<System.Text.Json.JsonElement>(fallback.Body);
+        Assert.Equal("Default", fallbackBody.GetProperty("name").GetString());
+    }
+
     private sealed class StubMockWorldReader : IMockWorldReader
     {
         private readonly IReadOnlyCollection<ResourceDefinition> _resources;

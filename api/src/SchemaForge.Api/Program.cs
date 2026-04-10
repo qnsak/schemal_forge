@@ -234,9 +234,20 @@ app.MapPut("/admin/api/resources/{id}/response", async (
                                 condition.QueryKey,
                                 condition.QueryValue))
                             .ToArray(),
-                        responseCase.Name))
+                        responseCase.Name,
+                        responseCase.PathConditions?
+                            .Select(pathCondition => new SaveResponseCasePathConditionCommand(
+                                pathCondition.PathParam,
+                                pathCondition.PathValue))
+                            .ToArray()))
                     .ToArray(),
-                request.ExpectedVersion),
+                request.ExpectedVersion,
+                (request.PathParamDefinitions ?? Array.Empty<SaveResponsePathParamDefinitionRequest>())
+                    .Select(pathParam => new SaveResponsePathParamDefinitionCommand(
+                        pathParam.Name,
+                        pathParam.ValueType,
+                        pathParam.Example))
+                    .ToArray()),
             cancellationToken);
 
         return Results.Ok(resource);
@@ -309,7 +320,8 @@ internal sealed record SaveResponseRequest(
     SaveResponseFallbackCaseRequest? FallbackCase,
     IReadOnlyCollection<SaveResponseQueryKeyDefinitionRequest>? QueryKeyDefinitions,
     IReadOnlyCollection<SaveResponseCaseRequest> Cases,
-    int? ExpectedVersion);
+    int? ExpectedVersion,
+    IReadOnlyCollection<SaveResponsePathParamDefinitionRequest>? PathParamDefinitions = null);
 internal sealed record SaveResponseFallbackCaseRequest(JsonElement ResponseTemplate);
 internal sealed record SaveResponseQueryKeyDefinitionRequest(string Key, bool Required);
 internal sealed record SaveResponseCaseRequest(
@@ -318,8 +330,18 @@ internal sealed record SaveResponseCaseRequest(
     string QueryValue,
     JsonElement ResponseTemplate,
     IReadOnlyCollection<SaveResponseCaseConditionRequest>? Conditions = null,
-    string? Name = null);
+    string? Name = null,
+    IReadOnlyCollection<SaveResponseCasePathConditionRequest>? PathConditions = null);
 
 internal sealed record SaveResponseCaseConditionRequest(
     string QueryKey,
     string QueryValue);
+
+internal sealed record SaveResponseCasePathConditionRequest(
+    string PathParam,
+    string PathValue);
+
+internal sealed record SaveResponsePathParamDefinitionRequest(
+    string Name,
+    string ValueType,
+    string? Example = null);

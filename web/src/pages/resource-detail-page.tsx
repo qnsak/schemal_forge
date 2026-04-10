@@ -40,11 +40,19 @@ type EditableQueryKeyDefinition = {
   required: boolean
 }
 
+type EditablePathParam = {
+  name: string
+  valueType: "string" | "number" | "uuid"
+  example: string
+  previewValue: string
+}
+
 type EditableResponseCase = {
   id: string
   priority: number
   name: string
   conditions: EditableResponseCondition[]
+  pathConditions: EditableResponsePathCondition[]
   templateText: string
 }
 
@@ -52,6 +60,12 @@ type EditableResponseCondition = {
   id: string
   queryKey: string
   queryValue: string
+}
+
+type EditableResponsePathCondition = {
+  id: string
+  pathParam: string
+  pathValue: string
 }
 
 type ParsedCaseConditions =
@@ -393,6 +407,7 @@ function serializeResponseEditorState(
   responseShape: ResponseShape,
   templateText: string,
   queryKeyDefinitions: EditableQueryKeyDefinition[],
+  pathParamEditors: EditablePathParam[],
   cases: EditableResponseCase[],
 ) {
   return JSON.stringify({
@@ -403,12 +418,21 @@ function serializeResponseEditorState(
       key: definition.key,
       required: definition.required,
     })),
+    pathParamDefinitions: pathParamEditors.map((pathParam) => ({
+      name: pathParam.name,
+      valueType: pathParam.valueType,
+      example: pathParam.example,
+    })),
     cases: cases.map((responseCase) => ({
       priority: responseCase.priority,
       name: responseCase.name,
       conditions: responseCase.conditions.map((condition) => ({
         queryKey: condition.queryKey,
         queryValue: condition.queryValue,
+      })),
+      pathConditions: responseCase.pathConditions.map((pathCondition) => ({
+        pathParam: pathCondition.pathParam,
+        pathValue: pathCondition.pathValue,
       })),
       templateText: responseCase.templateText,
     })),
@@ -476,6 +500,27 @@ function extractPathParamNames(routeTemplate: string): string[] {
     .map((segment) => segment.slice(1, -1))
 }
 
+function resolveRouteTemplate(
+  routeTemplate: string,
+  pathParamValues: Record<string, string>,
+): { path: string; missingParams: string[] } {
+  const missingParams: string[] = []
+  const resolvedPath = routeTemplate.replace(/\{([^}]+)\}/g, (_, rawParamName: string) => {
+    const paramName = rawParamName.trim()
+    const rawValue = pathParamValues[paramName]
+    const value = rawValue?.trim() ?? ""
+
+    if (!value) {
+      missingParams.push(paramName)
+      return `{${paramName}}`
+    }
+
+    return encodeURIComponent(value)
+  })
+
+  return { path: resolvedPath, missingParams }
+}
+
 export function ResourceDetailPage() {
   const { resourceId } = useParams({ from: "/resources/$resourceId" })
 
@@ -506,6 +551,7 @@ export function ResourceDetailPage() {
       required: false,
     },
   ])
+  const [pathParamEditors, setPathParamEditors] = useState<EditablePathParam[]>([])
   const [savedResponseSnapshot, setSavedResponseSnapshot] = useState("")
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null)
   const [conflictActualVersion, setConflictActualVersion] = useState<number | null>(null)
@@ -544,6 +590,16 @@ export function ResourceDetailPage() {
   const selectedPreviewCaseQuery = selectedPreviewCase
     ? serializePreviewCaseQuery(selectedPreviewCase)
     : ""
+  const selectedPreviewRuleParamNames = extractPathParamNames(selectedPreviewRule?.routePath ?? "")
+  const pathParamPreviewValues = pathParamEditors.reduce<Record<string, string>>((acc, editor) => {
+    acc[editor.name] = editor.previewValue
+    return acc
+  }, {})
+  const resolvedPreviewRoute = resolveRouteTemplate(
+    selectedPreviewRule?.routePath ?? "",
+    pathParamPreviewValues,
+  )
+  const hasMissingPreviewPathParams = resolvedPreviewRoute.missingParams.length > 0
   const savedResponseRuleSeed = JSON.stringify(savedResponseRule ?? null)
   const generatedTemplateObject = buildTemplateObjectFromFieldNames(existingFieldNames)
   const generatedTemplateSeed = JSON.stringify(generatedTemplateObject)
@@ -552,10 +608,11 @@ export function ResourceDetailPage() {
     responseShape,
     fallbackTemplateText,
     queryKeyDefinitions,
+    pathParamEditors,
     responseCases,
   )
   const previewRequestPath = buildPreviewRequestPath(
-    selectedPreviewRule?.routePath ?? "",
+    resolvedPreviewRoute.path,
     selectedPreviewCaseQuery,
   )
   const hasUnsavedResponseChanges =
@@ -616,6 +673,66 @@ export function ResourceDetailPage() {
   }, [selectedPreviewRule?.routePath, previewRulesSeed])
 
   useEffect(() => {
+    if (!selectedPreviewCase) {
+      return
+    }
+
+    const casePathConditions = selectedPreviewCase.pathConditions ?? []
+    if (casePathConditions.length === 0) {
+      return
+    }
+
+    setPathParamEditors((current) =>
+      current.map((editor) => {
+        const matchedPathCondition = casePathConditions.find(
+          (pathCondition) => pathCondition.pathParam === editor.name,
+        )
+        if (!matchedPathCondition) {
+          return editor
+        }
+
+        return {
+          ...editor,
+          previewValue: matchedPathCondition.pathValue,
+        }
+      }),
+    )
+  }, [selectedPreviewCase?.priority, selectedPreviewCaseQuery])
+
+  useEffect(() => {
+    const savedPathParamDefinitions =
+      (savedResponseRule?.pathParamDefinitions ?? []).map((definition) => ({
+        name: definition.name.trim(),
+        valueType: definition.valueType,
+        example: definition.example?.trim() ?? "",
+      }))
+
+    setPathParamEditors((current) => {
+      const byCurrentName = new Map(current.map((editor) => [editor.name, editor] as const))
+      const bySavedName = new Map(
+        savedPathParamDefinitions
+          .filter((definition) => definition.name.length > 0)
+          .map((definition) => [definition.name, definition] as const),
+      )
+
+      return detectedPathParamNames.map((name) => {
+        const saved = bySavedName.get(name)
+        const existing = byCurrentName.get(name)
+
+        return {
+          name,
+          valueType:
+            saved?.valueType === "number" || saved?.valueType === "uuid" || saved?.valueType === "string"
+              ? saved.valueType
+              : existing?.valueType ?? "string",
+          example: saved?.example ?? existing?.example ?? "",
+          previewValue: existing?.previewValue ?? "",
+        }
+      })
+    })
+  }, [detectedPathParamNames.join("|"), savedResponseRuleSeed])
+
+  useEffect(() => {
     if (existingFields.length === 0) {
       setFieldRows([
         {
@@ -667,6 +784,14 @@ export function ResourceDetailPage() {
                     queryValue: responseCase.queryValue,
                   },
                 ],
+          pathConditions:
+            responseCase.pathConditions && responseCase.pathConditions.length > 0
+              ? responseCase.pathConditions.map((pathCondition, pathConditionIndex) => ({
+                  id: `case-${responseCase.priority}-${index}-path-condition-${pathConditionIndex}`,
+                  pathParam: pathCondition.pathParam,
+                  pathValue: pathCondition.pathValue,
+                }))
+              : [],
           templateText: JSON.stringify(responseCase.responseTemplate, null, 2),
         }))
       const derivedQueryKeyDefinitions = Array.from(
@@ -715,6 +840,7 @@ export function ResourceDetailPage() {
           savedResponseRule.responseShape,
           templateText,
           nextQueryKeyDefinitions,
+          pathParamEditors,
           cases,
         ),
       )
@@ -736,10 +862,11 @@ export function ResourceDetailPage() {
     setQueryKeyError(null)
     setCaseValidationErrors({})
     setSavedResponseSnapshot(
-      serializeResponseEditorState(responseRoutePath, responseShape, templateText, [], []),
+      serializeResponseEditorState(responseRoutePath, responseShape, templateText, [], pathParamEditors, []),
     )
   }, [
     generatedTemplateSeed,
+    pathParamEditors,
     responseShape,
     responseTemplateDirty,
     savedResponseRuleSeed,
@@ -798,6 +925,23 @@ export function ResourceDetailPage() {
 
     const encodedQueryString = normalizeQueryStringForUrl(normalizedQueryString)
     return `${normalizedRoutePath}${encodedQueryString ? `?${encodedQueryString}` : ""}`
+  }
+
+  function updatePathParamEditor<K extends keyof Omit<EditablePathParam, "name">>(
+    paramName: string,
+    key: K,
+    value: EditablePathParam[K],
+  ) {
+    setPathParamEditors((current) =>
+      current.map((editor) =>
+        editor.name === paramName
+          ? {
+              ...editor,
+              [key]: value,
+            }
+          : editor,
+      ),
+    )
   }
 
   function updateFieldRow<K extends keyof Omit<EditableFieldRow, "id">>(
@@ -992,6 +1136,7 @@ export function ResourceDetailPage() {
               queryValue: "",
             },
           ],
+          pathConditions: [],
           templateText: fallbackTemplateText || "{}",
         },
       ]),
@@ -1067,6 +1212,28 @@ export function ResourceDetailPage() {
     )
   }
 
+  function addResponsePathCondition(caseId: string) {
+    setCaseValidationErrors({})
+    const firstPathParam = detectedPathParamNames[0] ?? ""
+    setResponseCases((prev) =>
+      prev.map((responseCase) =>
+        responseCase.id === caseId
+          ? {
+              ...responseCase,
+              pathConditions: [
+                ...responseCase.pathConditions,
+                {
+                  id: `response-case-${Date.now()}-${Math.random().toString(36).slice(2, 6)}-path-condition-${responseCase.pathConditions.length}`,
+                  pathParam: firstPathParam,
+                  pathValue: "",
+                },
+              ],
+            }
+          : responseCase,
+      ),
+    )
+  }
+
   function removeResponseCondition(caseId: string, conditionId: string) {
     setCaseValidationErrors({})
     setResponseCases((prev) =>
@@ -1103,6 +1270,48 @@ export function ResourceDetailPage() {
                       [key]: value,
                     }
                   : condition,
+              ),
+            }
+          : responseCase,
+      ),
+    )
+  }
+
+  function removeResponsePathCondition(caseId: string, pathConditionId: string) {
+    setCaseValidationErrors({})
+    setResponseCases((prev) =>
+      prev.map((responseCase) =>
+        responseCase.id === caseId
+          ? {
+              ...responseCase,
+              pathConditions: responseCase.pathConditions.filter(
+                (pathCondition) => pathCondition.id !== pathConditionId,
+              ),
+            }
+          : responseCase,
+      ),
+    )
+  }
+
+  function updateResponsePathCondition(
+    caseId: string,
+    pathConditionId: string,
+    key: keyof Omit<EditableResponsePathCondition, "id">,
+    value: string,
+  ) {
+    setCaseValidationErrors({})
+    setResponseCases((prev) =>
+      prev.map((responseCase) =>
+        responseCase.id === caseId
+          ? {
+              ...responseCase,
+              pathConditions: responseCase.pathConditions.map((pathCondition) =>
+                pathCondition.id === pathConditionId
+                  ? {
+                      ...pathCondition,
+                      [key]: value,
+                    }
+                  : pathCondition,
               ),
             }
           : responseCase,
@@ -1262,6 +1471,13 @@ export function ResourceDetailPage() {
         required: definition.required,
       }))
       .filter((definition) => definition.key.length > 0)
+    const normalizedPathParamDefinitions = pathParamEditors
+      .map((pathParam) => ({
+        name: pathParam.name.trim(),
+        valueType: pathParam.valueType,
+        example: pathParam.example.trim(),
+      }))
+      .filter((pathParam) => pathParam.name.length > 0)
 
     const duplicateQueryKey = normalizedQueryKeyDefinitions.find(
       (definition, index) =>
@@ -1292,6 +1508,10 @@ export function ResourceDetailPage() {
         queryKey: string
         queryValue: string
       }[]
+      pathConditions: {
+        pathParam: string
+        pathValue: string
+      }[]
       responseTemplate: unknown
     }[] = []
     const nextCaseValidationErrors: Record<string, string> = {}
@@ -1316,6 +1536,47 @@ export function ResourceDetailPage() {
       }
 
       const normalizedConditions = parsedConditions.conditions
+      const normalizedPathConditions = responseCase.pathConditions
+        .map((pathCondition) => ({
+          pathParam: pathCondition.pathParam.trim(),
+          pathValue: pathCondition.pathValue.trim(),
+        }))
+        .filter((pathCondition) => pathCondition.pathParam.length > 0 || pathCondition.pathValue.length > 0)
+
+      if (
+        normalizedPathConditions.some(
+          (pathCondition) => pathCondition.pathParam.length === 0 || pathCondition.pathValue.length === 0,
+        )
+      ) {
+        nextCaseValidationErrors[responseCase.id] = "Each path condition requires both param and value."
+        setCaseValidationErrors(nextCaseValidationErrors)
+        setResponseError(`Case ${responseCase.priority}: path condition is incomplete.`)
+        return
+      }
+
+      if (
+        normalizedPathConditions.some(
+          (pathCondition) => !detectedPathParamNames.includes(pathCondition.pathParam),
+        )
+      ) {
+        nextCaseValidationErrors[responseCase.id] = "Path condition param must come from detected path params."
+        setCaseValidationErrors(nextCaseValidationErrors)
+        setResponseError("Each path condition param must come from detected path params.")
+        return
+      }
+
+      const duplicatePathParam = normalizedPathConditions.find(
+        (pathCondition, index) =>
+          normalizedPathConditions.findIndex(
+            (candidate) => candidate.pathParam.toLowerCase() === pathCondition.pathParam.toLowerCase(),
+          ) !== index,
+      )
+      if (duplicatePathParam) {
+        nextCaseValidationErrors[responseCase.id] = "Duplicate path param inside the same case is not allowed."
+        setCaseValidationErrors(nextCaseValidationErrors)
+        setResponseError("Duplicate path param inside a case is not allowed.")
+        return
+      }
 
       if (normalizedConditions.some((condition) => !availableQueryKeys.has(condition.queryKey))) {
         nextCaseValidationErrors[responseCase.id] = "Query string key must be selected from query key definitions."
@@ -1402,6 +1663,7 @@ export function ResourceDetailPage() {
         queryKey: normalizedConditions[0]?.queryKey ?? "",
         queryValue: normalizedConditions[0]?.queryValue ?? "",
         conditions: normalizedConditions,
+        pathConditions: normalizedPathConditions,
         responseTemplate: parsedCaseTemplate,
       })
     }
@@ -1418,6 +1680,11 @@ export function ResourceDetailPage() {
           key: definition.key,
           required: definition.required,
         })),
+        pathParamDefinitions: normalizedPathParamDefinitions.map((pathParam) => ({
+          name: pathParam.name,
+          valueType: pathParam.valueType,
+          example: pathParam.example || undefined,
+        })),
         cases: parsedCases.map((responseCase) => ({
           priority: responseCase.priority,
           name: responseCase.name,
@@ -1425,6 +1692,7 @@ export function ResourceDetailPage() {
           queryValue: responseCase.queryValue,
           responseTemplate: responseCase.responseTemplate,
           conditions: responseCase.conditions,
+          pathConditions: responseCase.pathConditions,
         })),
         expectedVersion: savedResponseRule?.version ?? 0,
       })
@@ -1443,6 +1711,13 @@ export function ResourceDetailPage() {
             id: definition.id,
             key: definition.key,
             required: definition.required,
+          })),
+          normalizedPathParamDefinitions.map((pathParam) => ({
+            name: pathParam.name,
+            valueType: pathParam.valueType,
+            example: pathParam.example,
+            previewValue:
+              pathParamEditors.find((editor) => editor.name === pathParam.name)?.previewValue ?? "",
           })),
           normalizedResponseCases,
         ),
@@ -1503,6 +1778,11 @@ export function ResourceDetailPage() {
       return
     }
 
+    if (hasMissingPreviewPathParams) {
+      setPreviewError(`Path params required: ${resolvedPreviewRoute.missingParams.join(", ")}`)
+      return
+    }
+
     const requestPath = previewRequestPath
 
     try {
@@ -1518,6 +1798,11 @@ export function ResourceDetailPage() {
 
     if (!selectedPreviewRule) {
       setPreviewError("Select a rule to preview.")
+      return
+    }
+
+    if (hasMissingPreviewPathParams) {
+      setPreviewError(`Path params required: ${resolvedPreviewRoute.missingParams.join(", ")}`)
       return
     }
 
@@ -1655,14 +1940,41 @@ export function ResourceDetailPage() {
               <input
                 id="preview-path"
                 type="text"
-                value={selectedPreviewRule?.routePath ?? ""}
+                value={previewRequestPath}
                 readOnly
                 className="h-10 w-full rounded-md border border-border bg-muted px-3 text-sm text-foreground outline-none ring-offset-background"
               />
             </div>
           </div>
+          {selectedPreviewRuleParamNames.length > 0 ? (
+            <div className="grid gap-3 md:grid-cols-2">
+              {selectedPreviewRuleParamNames.map((paramName) => {
+                const editor = pathParamEditors.find((item) => item.name === paramName)
+                return (
+                  <div key={`preview-path-param-${paramName}`}>
+                    <label
+                      htmlFor={`preview-path-param-${paramName}`}
+                      className="mb-2 block text-sm font-medium text-foreground"
+                    >
+                      {`Path Param: ${paramName}`}
+                    </label>
+                    <input
+                      id={`preview-path-param-${paramName}`}
+                      type="text"
+                      value={editor?.previewValue ?? ""}
+                      onChange={(event) =>
+                        updatePathParamEditor(paramName, "previewValue", event.target.value)
+                      }
+                      placeholder={editor?.example || `value for ${paramName}`}
+                      className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    />
+                  </div>
+                )
+              })}
+            </div>
+          ) : null}
           <p className="text-xs text-muted-foreground">
-            The path follows the selected rule. Picking a case automatically applies that case query.
+            The path follows the selected rule and applies path param values. Picking a case automatically applies that case query.
             {selectedPreviewCaseQuery ? ` Applied query: ${selectedPreviewCaseQuery}` : ""}
           </p>
           <InlineError message={previewError} />
@@ -1874,6 +2186,74 @@ export function ResourceDetailPage() {
               <span className="font-medium">Detected path params: </span>
               {detectedPathParamNames.length > 0 ? detectedPathParamNames.join(", ") : "-"}
             </div>
+            {detectedPathParamNames.length > 0 ? (
+              <div className="rounded-md border border-border bg-background p-3">
+                <p className="mb-2 text-sm font-medium text-foreground">Path Params</p>
+                <div className="overflow-x-auto rounded-md border border-border">
+                  <table className="w-full min-w-[560px] border-collapse text-sm">
+                    <thead className="bg-muted/40 text-left">
+                      <tr>
+                        <th className="px-3 py-2 font-medium text-foreground">Name</th>
+                        <th className="px-3 py-2 font-medium text-foreground">Type</th>
+                        <th className="px-3 py-2 font-medium text-foreground">Example</th>
+                        <th className="px-3 py-2 font-medium text-foreground">Preview Value</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pathParamEditors.map((editor) => (
+                        <tr key={`path-param-editor-${editor.name}`} className="border-t border-border align-top">
+                          <td className="px-3 py-2 align-middle font-mono text-xs text-foreground">
+                            {editor.name}
+                          </td>
+                          <td className="px-3 py-2">
+                            <select
+                              value={editor.valueType}
+                              onChange={(event) =>
+                                updatePathParamEditor(
+                                  editor.name,
+                                  "valueType",
+                                  event.target.value as EditablePathParam["valueType"],
+                                )
+                              }
+                              aria-label={`path param type ${editor.name}`}
+                              className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                            >
+                              <option value="string">string</option>
+                              <option value="number">number</option>
+                              <option value="uuid">uuid</option>
+                            </select>
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              type="text"
+                              value={editor.example}
+                              onChange={(event) =>
+                                updatePathParamEditor(editor.name, "example", event.target.value)
+                              }
+                              placeholder={`example ${editor.name}`}
+                              aria-label={`path param example ${editor.name}`}
+                              className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              type="text"
+                              value={editor.previewValue}
+                              onChange={(event) =>
+                                updatePathParamEditor(editor.name, "previewValue", event.target.value)
+                              }
+                              placeholder={editor.example || `preview ${editor.name}`}
+                              aria-label={`path param preview value ${editor.name}`}
+                              className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : null}
             <label htmlFor="response-template" className="block text-sm font-medium text-foreground">
               Fallback Case Template JSON
             </label>
@@ -2127,6 +2507,84 @@ export function ResourceDetailPage() {
                               {!queryValidation.ok ? (
                                 <p className="mt-1 text-xs text-destructive">{queryValidation.error}</p>
                               ) : null}
+                            </div>
+                            <div className="rounded-md border border-border bg-background p-3">
+                              <div className="mb-3 flex items-center justify-between gap-2">
+                                <p className="text-xs font-medium text-muted-foreground">Path Match</p>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => addResponsePathCondition(responseCase.id)}
+                                  aria-label={`add path condition ${responseCase.id}`}
+                                  title="Add Path Condition"
+                                  disabled={detectedPathParamNames.length === 0}
+                                >
+                                  <Plus className="h-4 w-4" />
+                                </Button>
+                              </div>
+                              {responseCase.pathConditions.length === 0 ? (
+                                <p className="text-xs text-muted-foreground">
+                                  No path conditions. This case does not filter by path param.
+                                </p>
+                              ) : (
+                                <div className="space-y-2">
+                                  {responseCase.pathConditions.map((pathCondition) => (
+                                    <div
+                                      key={pathCondition.id}
+                                      className="grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+                                    >
+                                      <select
+                                        value={pathCondition.pathParam}
+                                        onChange={(event) =>
+                                          updateResponsePathCondition(
+                                            responseCase.id,
+                                            pathCondition.id,
+                                            "pathParam",
+                                            event.target.value,
+                                          )
+                                        }
+                                        aria-label={`case path param ${responseCase.id}-${pathCondition.id}`}
+                                        className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                      >
+                                        <option value="">Select path param</option>
+                                        {detectedPathParamNames.map((pathParamName) => (
+                                          <option key={`${responseCase.id}-${pathParamName}`} value={pathParamName}>
+                                            {pathParamName}
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <input
+                                        type="text"
+                                        value={pathCondition.pathValue}
+                                        onChange={(event) =>
+                                          updateResponsePathCondition(
+                                            responseCase.id,
+                                            pathCondition.id,
+                                            "pathValue",
+                                            event.target.value,
+                                          )
+                                        }
+                                        placeholder="path value"
+                                        aria-label={`case path value ${responseCase.id}-${pathCondition.id}`}
+                                        className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                      />
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() =>
+                                          removeResponsePathCondition(responseCase.id, pathCondition.id)
+                                        }
+                                        aria-label={`remove path condition ${responseCase.id}-${pathCondition.id}`}
+                                        title="Remove Path Condition"
+                                      >
+                                        <X className="h-4 w-4" />
+                                      </Button>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           </div>
                           <div>

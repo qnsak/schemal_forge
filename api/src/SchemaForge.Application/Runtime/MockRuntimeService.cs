@@ -17,16 +17,28 @@ public sealed class MockRuntimeService
         var resources = await _mockWorldReader.GetResourcesAsync(cancellationToken);
         var matched = resources
             .SelectMany(resource => resource.ResponseRules
-                .Where(responseRule =>
-                    responseRule.HttpMethod == query.HttpMethod.ToUpperInvariant() &&
-                    RouteTemplate.TryMatch(responseRule.RoutePath, normalizedPath, out _))
-                .Select(responseRule => new
+                .Select(responseRule =>
                 {
-                    Resource = resource,
-                    Rule = responseRule,
-                    LiteralSegments = RouteTemplate.CountLiteralSegments(responseRule.RoutePath),
-                    Segments = RouteTemplate.CountSegments(responseRule.RoutePath),
-                }))
+                    var matchedPathParams = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    var isMatched = false;
+                    if (responseRule.HttpMethod == query.HttpMethod.ToUpperInvariant())
+                    {
+                        isMatched = RouteTemplate.TryMatch(
+                            responseRule.RoutePath,
+                            normalizedPath,
+                            out matchedPathParams);
+                    }
+                    return new
+                    {
+                        IsMatched = isMatched,
+                        Resource = resource,
+                        Rule = responseRule,
+                        PathParams = matchedPathParams,
+                        LiteralSegments = RouteTemplate.CountLiteralSegments(responseRule.RoutePath),
+                        Segments = RouteTemplate.CountSegments(responseRule.RoutePath),
+                    };
+                })
+                .Where(item => item.IsMatched))
             .OrderByDescending(item => item.LiteralSegments)
             .ThenByDescending(item => item.Segments)
             .FirstOrDefault();
@@ -38,11 +50,12 @@ public sealed class MockRuntimeService
 
         var resource = matched.Resource;
         var rule = matched.Rule;
+        var pathParams = matched.PathParams;
 
         var queryValues = query.Query ?? new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.Ordinal);
         var matchedCase = rule.ResponseCases
             .OrderBy(responseCase => responseCase.Priority)
-            .FirstOrDefault(responseCase => responseCase.Matches(queryValues));
+            .FirstOrDefault(responseCase => responseCase.Matches(queryValues, pathParams));
 
         if (matchedCase is not null)
         {

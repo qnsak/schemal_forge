@@ -175,11 +175,13 @@ public sealed class ResourceAdminService
                     responseCase.Priority,
                     responseCase.Name,
                     MapResponseCaseConditions(responseCase),
+                    MapResponseCasePathConditions(responseCase),
                     responseCase.ResponseTemplate,
                     command.ResponseShape))
                 .ToArray(),
             nextVersion,
-            MapQueryKeyDefinitions(command));
+            MapQueryKeyDefinitions(command),
+            MapPathParamDefinitions(command));
 
         if (existingIndex >= 0)
         {
@@ -235,6 +237,12 @@ public sealed class ResourceAdminService
                         definition.Key,
                         definition.Required))
                     .ToArray(),
+                rule.PathParamDefinitions
+                    .Select(definition => new ResourceDetailRulePathParamDefinitionItem(
+                        definition.Name,
+                        definition.ValueType,
+                        definition.Example))
+                    .ToArray(),
                 rule.ResponseCases
                     .Select(responseCase => new ResourceDetailRuleCaseItem(
                         responseCase.Priority,
@@ -246,6 +254,11 @@ public sealed class ResourceAdminService
                             .Select(condition => new ResourceDetailRuleCaseConditionItem(
                                 condition.QueryKey,
                                 condition.QueryValue))
+                            .ToArray(),
+                        responseCase.PathConditions
+                            .Select(pathCondition => new ResourceDetailRuleCasePathConditionItem(
+                                pathCondition.PathParam,
+                                pathCondition.PathValue))
                             .ToArray()))
                     .ToArray(),
                 rule.Version))
@@ -281,6 +294,21 @@ public sealed class ResourceAdminService
         };
     }
 
+    private static IReadOnlyCollection<ResponseCasePathCondition> MapResponseCasePathConditions(
+        SaveResponseCaseCommand responseCase)
+    {
+        if (responseCase.PathConditions is not { Count: > 0 })
+        {
+            return Array.Empty<ResponseCasePathCondition>();
+        }
+
+        return responseCase.PathConditions
+            .Select(pathCondition => new ResponseCasePathCondition(
+                pathCondition.PathParam,
+                pathCondition.PathValue))
+            .ToArray();
+    }
+
     private static IReadOnlyCollection<ResponseQueryKeyDefinition> MapQueryKeyDefinitions(
         SaveResponseCommand command)
     {
@@ -297,6 +325,22 @@ public sealed class ResourceAdminService
                     .Select(condition => condition.QueryKey))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(queryKey => new ResponseQueryKeyDefinition(queryKey, false))
+            .ToArray();
+    }
+
+    private static IReadOnlyCollection<ResponsePathParamDefinition> MapPathParamDefinitions(
+        SaveResponseCommand command)
+    {
+        if (command.PathParamDefinitions is null || command.PathParamDefinitions.Count == 0)
+        {
+            return Array.Empty<ResponsePathParamDefinition>();
+        }
+
+        return command.PathParamDefinitions
+            .Select(pathParam => new ResponsePathParamDefinition(
+                pathParam.Name,
+                pathParam.ValueType,
+                pathParam.Example))
             .ToArray();
     }
 }

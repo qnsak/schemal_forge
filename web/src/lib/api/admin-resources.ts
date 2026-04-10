@@ -24,6 +24,11 @@ export interface AdminResourceDetailRule {
     key: string
     required: boolean
   }[]
+  pathParamDefinitions?: {
+    name: string
+    valueType: "string" | "number" | "uuid"
+    example?: string | null
+  }[]
   cases: AdminResourceDetailRuleCase[]
   version: number
 }
@@ -35,11 +40,17 @@ export interface AdminResourceDetailRuleCase {
   queryValue: string
   responseTemplate: unknown
   conditions?: AdminResourceDetailRuleCaseCondition[]
+  pathConditions?: AdminResourceDetailRuleCasePathCondition[]
 }
 
 export interface AdminResourceDetailRuleCaseCondition {
   queryKey: string
   queryValue: string
+}
+
+export interface AdminResourceDetailRuleCasePathCondition {
+  pathParam: string
+  pathValue: string
 }
 
 export interface AdminResourceDetail {
@@ -238,6 +249,11 @@ export async function saveAdminResourceResponse(
       key: string
       required: boolean
     }[]
+    pathParamDefinitions: {
+      name: string
+      valueType: "string" | "number" | "uuid"
+      example?: string
+    }[]
     cases: {
       priority: number
       name?: string
@@ -247,6 +263,10 @@ export async function saveAdminResourceResponse(
       conditions?: {
         queryKey: string
         queryValue: string
+      }[]
+      pathConditions?: {
+        pathParam: string
+        pathValue: string
       }[]
     }[]
     expectedVersion?: number

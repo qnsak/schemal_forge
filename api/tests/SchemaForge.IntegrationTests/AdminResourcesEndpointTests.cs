@@ -556,11 +556,11 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
     [Fact]
     public async Task put_response_should_save_template_and_replace_existing_rule()
     {
-        var resourceId = await CreateResourceWithFieldAsync("/profiles", "name");
+        var resourceId = await CreateResourceWithFieldAsync("/profiles/{id}", "name");
 
         var firstResponse = await _client.PutAsJsonAsync($"/admin/api/resources/{resourceId}/response", new
         {
-            routePath = "/profiles",
+            routePath = "/profiles/{id}",
             responseShape = "single",
             fallbackCase = new
             {
@@ -657,6 +657,15 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
                     required = true,
                 },
             },
+            pathParamDefinitions = new[]
+            {
+                new
+                {
+                    name = "id",
+                    valueType = "number",
+                    example = "1",
+                },
+            },
             expectedVersion = 0,
             cases = new[]
             {
@@ -697,6 +706,11 @@ public sealed class AdminResourcesEndpointTests : IClassFixture<WebApplicationFa
         Assert.Equal(1, queryKeyDefinitions.GetArrayLength());
         Assert.Equal("status", queryKeyDefinitions[0].GetProperty("key").GetString());
         Assert.True(queryKeyDefinitions[0].GetProperty("required").GetBoolean());
+        var pathParamDefinitions = rules[0].GetProperty("pathParamDefinitions");
+        Assert.Equal(1, pathParamDefinitions.GetArrayLength());
+        Assert.Equal("id", pathParamDefinitions[0].GetProperty("name").GetString());
+        Assert.Equal("number", pathParamDefinitions[0].GetProperty("valueType").GetString());
+        Assert.Equal("1", pathParamDefinitions[0].GetProperty("example").GetString());
         Assert.Equal(1, rules[0].GetProperty("version").GetInt32());
     }
 
