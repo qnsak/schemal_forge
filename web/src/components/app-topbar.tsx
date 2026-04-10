@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 
 export function AppTopbar() {
   return (
-    <header className="flex flex-col gap-4 border-b border-white/60 bg-card/70 px-6 py-5 backdrop-blur md:flex-row md:items-center md:justify-between">
+    <header className="flex flex-col gap-4 border-b border-transparent bg-card/70 px-6 py-5 backdrop-blur md:flex-row md:items-center md:justify-between">
       <div>
         <p className="text-sm font-medium tracking-[0.24em] text-muted-foreground uppercase">
           Control Plane
