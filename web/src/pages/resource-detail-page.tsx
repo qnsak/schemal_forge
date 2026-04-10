@@ -10,7 +10,12 @@ import {
   useSaveResponseMutation,
   useUpdateFieldsMutation,
 } from "@/hooks/use-admin-resources"
-import { ApiError, previewMockResponse, type ResponseShape } from "@/lib/api/admin-resources"
+import {
+  ApiError,
+  previewMockResponse,
+  type AdminResourceDetailRuleCase,
+  type ResponseShape,
+} from "@/lib/api/admin-resources"
 import { cn } from "@/lib/utils"
 
 type ActivityItem = {
@@ -159,6 +164,20 @@ function normalizeQueryStringForUrl(queryString: string): string {
   )
 
   return parsed.ok ? serializeQueryConditions(parsed.conditions) : normalized
+}
+
+function serializePreviewCaseQuery(responseCase: AdminResourceDetailRuleCase): string {
+  const conditions =
+    responseCase.conditions && responseCase.conditions.length > 0
+      ? responseCase.conditions
+      : [{ queryKey: responseCase.queryKey, queryValue: responseCase.queryValue }]
+
+  return serializeQueryConditions(
+    conditions.map((condition) => ({
+      queryKey: condition.queryKey,
+      queryValue: condition.queryValue,
+    })),
+  )
 }
 
 function parseTemplateByShape(
@@ -483,8 +502,7 @@ export function ResourceDetailPage() {
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null)
   const [conflictActualVersion, setConflictActualVersion] = useState<number | null>(null)
   const [previewRuleRoutePath, setPreviewRuleRoutePath] = useState("")
-  const [previewQueryMode, setPreviewQueryMode] = useState<"no-params" | "custom">("no-params")
-  const [previewQueryString, setPreviewQueryString] = useState("")
+  const [previewCasePriority, setPreviewCasePriority] = useState("none")
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle")
   const [previewRequestedAt, setPreviewRequestedAt] = useState<string | null>(null)
@@ -511,6 +529,12 @@ export function ResourceDetailPage() {
   )
   const selectedPreviewRule =
     previewRules.find((rule) => rule.routePath === previewRuleRoutePath) ?? null
+  const previewCases = selectedPreviewRule?.cases ?? []
+  const selectedPreviewCase =
+    previewCases.find((responseCase) => String(responseCase.priority) === previewCasePriority) ?? null
+  const selectedPreviewCaseQuery = selectedPreviewCase
+    ? serializePreviewCaseQuery(selectedPreviewCase)
+    : ""
   const savedResponseRuleSeed = JSON.stringify(savedResponseRule ?? null)
   const generatedTemplateObject = buildTemplateObjectFromFieldNames(existingFieldNames)
   const generatedTemplateSeed = JSON.stringify(generatedTemplateObject)
@@ -523,8 +547,7 @@ export function ResourceDetailPage() {
   )
   const previewRequestPath = buildPreviewRequestPath(
     selectedPreviewRule?.routePath ?? "",
-    previewQueryMode,
-    previewQueryString,
+    selectedPreviewCaseQuery,
   )
   const hasUnsavedResponseChanges =
     savedResponseSnapshot.length > 0 && currentResponseSnapshot !== savedResponseSnapshot
@@ -543,8 +566,7 @@ export function ResourceDetailPage() {
     setResponseRoutePath(selectedResource.routePath)
     setResponseTemplateDirty(false)
     setLastSavedAt(null)
-    setPreviewQueryMode("no-params")
-    setPreviewQueryString("")
+    setPreviewCasePriority("none")
   }, [selectedResource?.id])
 
   useEffect(() => {
@@ -565,6 +587,24 @@ export function ResourceDetailPage() {
       return savedResponseRule?.routePath ?? previewRules[0]?.routePath ?? ""
     })
   }, [selectedResource?.id, previewRulesSeed, savedResponseRuleSeed])
+
+  useEffect(() => {
+    if (!selectedPreviewRule) {
+      setPreviewCasePriority("none")
+      return
+    }
+
+    setPreviewCasePriority((current) => {
+      if (current === "none") {
+        return current
+      }
+
+      const matched = selectedPreviewRule.cases.some(
+        (responseCase) => String(responseCase.priority) === current,
+      )
+      return matched ? current : "none"
+    })
+  }, [selectedPreviewRule?.routePath, previewRulesSeed])
 
   useEffect(() => {
     if (existingFields.length === 0) {
@@ -739,14 +779,9 @@ export function ResourceDetailPage() {
 
   function buildPreviewRequestPath(
     routePath: string,
-    queryMode: "no-params" | "custom",
     queryString: string,
   ) {
     const normalizedRoutePath = normalizePath(routePath)
-    if (queryMode !== "custom") {
-      return normalizedRoutePath
-    }
-
     const normalizedQueryString = queryString.trim()
     if (!normalizedQueryString) {
       return normalizedRoutePath
@@ -1585,21 +1620,25 @@ export function ResourceDetailPage() {
               </select>
             </div>
             <div>
-              <label htmlFor="preview-mode" className="mb-2 block text-sm font-medium text-foreground">
-                Query Mode
+              <label htmlFor="preview-case" className="mb-2 block text-sm font-medium text-foreground">
+                Case
               </label>
               <select
-                id="preview-mode"
-                value={previewQueryMode}
-                onChange={(event) => setPreviewQueryMode(event.target.value as "no-params" | "custom")}
+                id="preview-case"
+                value={previewCasePriority}
+                onChange={(event) => setPreviewCasePriority(event.target.value)}
                 className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
-                <option value="no-params">No params</option>
-                <option value="custom">Custom query</option>
+                <option value="none">No case (no params)</option>
+                {previewCases.map((responseCase) => (
+                  <option key={`preview-case-${responseCase.priority}`} value={String(responseCase.priority)}>
+                    {`Case #${responseCase.priority}${responseCase.name?.trim() ? ` · ${responseCase.name.trim()}` : ""}`}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
-          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)]">
             <div>
               <label htmlFor="preview-path" className="mb-2 block text-sm font-medium text-foreground">
                 Path
@@ -1612,23 +1651,10 @@ export function ResourceDetailPage() {
                 className="h-10 w-full rounded-md border border-border bg-muted px-3 text-sm text-foreground outline-none ring-offset-background"
               />
             </div>
-            <div>
-              <label htmlFor="preview-query" className="mb-2 block text-sm font-medium text-foreground">
-                Query String
-              </label>
-              <input
-                id="preview-query"
-                type="text"
-                value={previewQueryString}
-                onChange={(event) => setPreviewQueryString(event.target.value)}
-                disabled={previewQueryMode !== "custom"}
-                placeholder="status=active"
-                className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none ring-offset-background placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              />
-            </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            The path follows the selected rule. Use No params for the base preview, or switch to Custom query to test cases.
+            The path follows the selected rule. Picking a case automatically applies that case query.
+            {selectedPreviewCaseQuery ? ` Applied query: ${selectedPreviewCaseQuery}` : ""}
           </p>
           <InlineError message={previewError} />
           <div className="flex flex-wrap gap-2">

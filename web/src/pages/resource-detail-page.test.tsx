@@ -180,6 +180,50 @@ describe("ResourceDetailPage", () => {
     expect(await screen.findByText("HTTP status:")).toBeInTheDocument()
   })
 
+  it("applies selected case query to preview url", async () => {
+    const queryClient = new QueryClient()
+    resourceDetailData.rules = [
+      {
+        httpMethod: "GET",
+        routePath: "/hello",
+        responseShape: "single",
+        responseTemplate: { user: { name: "Tom", no: 0 } },
+        fallbackCase: { responseTemplate: { user: { name: "Tom", no: 0 } } },
+        cases: [
+          {
+            priority: 1,
+            name: "Active",
+            queryKey: "status",
+            queryValue: "active",
+            responseTemplate: { user: { name: "Active", no: 1 } },
+            conditions: [{ queryKey: "status", queryValue: "active" }],
+          },
+        ],
+        version: 1,
+      },
+    ]
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ResourceDetailPage />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.change(screen.getByLabelText("Case"), {
+      target: { value: "1" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Copy Mock URL" }))
+
+    await waitFor(() => {
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+        "http://localhost:5091/mock/hello?status=active",
+      )
+    })
+    await waitFor(() => {
+      expect(previewMockResponse.mock.calls[0]?.[0]).toBe("/hello?status=active")
+    })
+  })
+
   it("submits managed fields as a full schema", async () => {
     const queryClient = new QueryClient()
     updateFieldsMutateAsync.mockResolvedValue({})
