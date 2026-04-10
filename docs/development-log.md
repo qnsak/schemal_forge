@@ -90,3 +90,35 @@
 
 ### Next Step
 - Add docs for API contract deprecation plan (`queryKey/queryValue` -> `conditions[]`).
+
+## 2026-04-10
+
+### Slice
+- Name: Resource Workspace As Home
+- Goal: Make mock endpoint workspace the default entry and remove non-functional topbar actions.
+
+### Changes
+- Backend:
+- No backend changes.
+- Frontend:
+- Home route now serves the resource workspace (`/`).
+- Resource detail route now uses root param path (`/{resourceId}`).
+- Added legacy route compatibility redirects:
+- `/resources` -> `/`
+- `/resources/{resourceId}` -> `/{resourceId}`
+- Updated resource/detail links and route params to new paths.
+- Simplified topbar by removing placeholder actions (search/runtime preview/alerts).
+- Docs/BDD:
+- Updated `README.md` frontend scope route documentation.
+
+### Verification
+- `web npm test`: not run
+- `web npm run build`: pass
+- `make api-test`: not run
+- Manual BDD scenarios: not run
+
+### Risks / Notes
+- Sidebar component currently remains in the codebase but is not rendered in app shell.
+
+### Next Step
+- Re-design the left navigation from a clean baseline and decide whether to remove deprecated sidebar code.

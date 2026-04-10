@@ -85,8 +85,11 @@ The current Phase 2 vertical slice allows you to:
 
 The current Phase 3 slice includes:
 
-- `/resources`: create and list resources
-- `/resources/{resourceId}`: resource detail workspace
+- `/`: mock endpoint workspace (create and list resources)
+- `/{resourceId}`: resource detail workspace
+- legacy compatibility redirects:
+- `/resources` -> `/`
+- `/resources/{resourceId}` -> `/{resourceId}`
 - add field / record / rule actions from the detail workspace
 - runtime preview (`GET /mock/{path}`) from the detail workspace
 
